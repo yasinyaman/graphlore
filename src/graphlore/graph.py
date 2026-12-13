@@ -1543,6 +1543,8 @@ def _flag_suffix(flags: dict[str, str] | None) -> str:
         out += ", " + flags["confidence"].lower()
     if flags.get("resolved_by") == "scip":
         out += ", from scip"
+    elif flags.get("resolved_by", "").startswith("plugin:"):
+        out += ", from " + flags["resolved_by"]
     elif flags.get("resolved_by"):
         out += ", resolved"
     if flags.get("scip") == "contradicted":

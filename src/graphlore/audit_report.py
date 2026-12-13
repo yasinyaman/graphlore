@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from . import config, engine
+from . import plugin as plugin_mod
 from . import server as srv
-from .change_review import _code
+from .change_review import _code, _md_text
 from .graph import (
     _CONTAINMENT_RELATIONS,
     _DOCUMENT_RELATIONS,
@@ -453,7 +454,8 @@ def _health(tool: _Tools) -> dict[str, Any]:
         out["graph"] = {"healthy": v.get("healthy"), "issues": v.get("issues", {}),
                         "total_issues": v.get("total_issues", 0), "tool": "graphlore_validate"}
         # what a SCIP index of the project made of the edges; empty without one
-        out["compiler_index"] = v.get("resolved_edges") or {}
+        # (the plugins' edges are reported by their own sections, not here)
+        out["compiler_index"] = (v.get("resolved_edges") or {}).get("precision") or {}
     f = tool("graphlore_freshness", scoped=False)
     if f is not None:
         out["freshness"] = {"stale": f.get("stale"), "head": f.get("head"),
@@ -543,11 +545,48 @@ def _findings(r: dict[str, Any]
         {"kind": rule.kind, "severity": rule.severity, "title": rule.title,
          "count": found[rule.kind][0], "evidence": found[rule.kind][1], "tool": rule.tool}
         for rule in hits]
+    # a plugin's findings, after graphlore's of the same severity (a stable sort)
+    listed = sorted(listed + _plugin_findings(r.get("plugins") or []),
+                    key=lambda f: SEVERITIES.index(f["severity"]))
     clear = [rule.title for rule in RULES if rule.kind in found and found[rule.kind][0] == 0]
     not_checked = [{"title": rule.title,
                     "why": skipped.get(rule.kind) or f"{rule.tool} gave no answer"}
                    for rule in RULES if rule.kind not in found]
     return listed, clear, not_checked
+
+
+def _plugins(tool: _Tools, nodes: list[dict], edges: list[dict], view: Any, top: int,
+             scope: str) -> list[dict[str, Any]]:
+    """Each enabled plugin's report section (``api.report_section``). One that
+    raises or returns something malformed costs its section and a line of
+    ``notes``, never the report."""
+    parts: list[dict[str, Any]] = []
+    for sec in plugin_mod.report_sections():
+        ctx = plugin_mod.ReportContext(nodes, edges, view.nodes, view.edges, scope, top)
+        try:
+            with srv._collector_paused():
+                parts.append(plugin_mod.report_part(sec.plugin, sec.title, sec.fn(ctx), top))
+        except Exception as e:  # noqa: BLE001 - a plugin's failure costs its section
+            tool.notes.append(f"plugin {sec.plugin} ({sec.title}): {type(e).__name__}: {e}")
+    return parts
+
+
+def _plugin_findings(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The plugins' findings as rows of the register: one per kind, with how many
+    there are, the most severe severity given and the first evidence."""
+    rows: dict[str, dict[str, Any]] = {}
+    for part in parts:
+        for f in part["findings"]:
+            row = rows.setdefault(f["kind"], {
+                "kind": f["kind"], "severity": f["severity"], "title": f["title"],
+                "count": 0, "evidence": [], "tool": f"plugin {part['plugin']}",
+                "plugin": part["plugin"]})
+            row["count"] += 1
+            if SEVERITIES.index(f["severity"]) < SEVERITIES.index(row["severity"]):
+                row["severity"] = f["severity"]
+            if f["evidence"] and len(row["evidence"]) < _EVIDENCE:
+                row["evidence"].append(f["evidence"])
+    return sorted(rows.values(), key=lambda x: (SEVERITIES.index(x["severity"]), -x["count"]))
 
 
 # --- the report -----------------------------------------------------------------
@@ -559,6 +598,7 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
     ``top`` is how many rows each list shows; every list says how many there
     are. ``scope`` is the analysis scope the tools take (path prefixes, globs,
     ``+tests``, ``+vendored``, ``+external``), given to each of them."""
+    srv._load_plugins()  # GRAPHLORE_PLUGINS: their report sections
     scope = scope.strip()
     top = max(1, int(top))
     graph = _graph(build)
@@ -586,6 +626,7 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
         "dead_code": _dead_code(tool, top),
         "duplication": _duplication(tool, nodes, edges, top),
         "health": _health(tool),
+        "plugins": _plugins(tool, nodes, edges, view, top, scope),
     }
     r["findings"], r["clear"], r["not_checked"] = _findings(r)
     r["severity_counts"] = {s: sum(1 for f in r["findings"] if f["severity"] == s)
@@ -597,7 +638,8 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
     r["content_trust"] = srv._CONTENT_TRUST
     r["untrusted_fields"] = [
         "project", "findings[].evidence", "architecture", "cycles.rows", "layers.rows",
-        "coupling", "fragility", "apis", "dead_code.rows", "duplication", "scope", "notes"]
+        "coupling", "fragility", "apis", "dead_code.rows", "duplication", "scope", "notes",
+        "plugins", "findings[].title"]
     return r
 
 
@@ -610,6 +652,11 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
 
 class Repo(str):
     """Text that comes from the repository."""
+
+
+class Plain(Repo):
+    """Text from the repository or a plugin, written as prose (not as code) and
+    escaped: Markdown can read no markup in it, HTML none either."""
 
 
 class Tool(Repo):
@@ -701,6 +748,9 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
                     [[Sev(f["severity"]), Lines([f["title"], Tool(f["tool"])]), f["count"],
                       Lines([Repo(e) for e in f["evidence"]]) if f["evidence"] else "—"]
                      for f in r["findings"]], (2,)))
+        if any(f.get("plugin") for f in r["findings"]):
+            doc.append(("p", ["A row whose tool is a plugin carries the severity that plugin "
+                              "gives; graphlore's table does not rank it."], "note"))
     else:
         doc.append(("p", ["Nothing of the kinds the register holds was found."], ""))
     lower = lambda t: t[0].lower() + t[1:]  # noqa: E731
@@ -931,6 +981,18 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
                       lambda x: [Repo(x["name"]), x["language"], x["modules"],
                                  _repo_list(x["sites"], "; ")], "names", (2,))
 
+    # --- what plugins add ---
+    for part in r.get("plugins") or []:
+        doc.append(("h2", Plain(part["title"]), False))
+        doc.append(("p", ["From the plugin ", Tool(part["plugin"]),
+                          " (GRAPHLORE_PLUGINS), not from graphlore's own tools."], "note"))
+        doc += [("p", [Plain(t)], "") for t in part["text"]]
+        if part["rows"]:
+            doc += _table({**part, "tool": ""}, [Plain(c) for c in part["columns"]],
+                          lambda x, cols=part["columns"]: [Repo(x[c]) for c in cols], "rows")
+        elif not part["text"]:
+            doc.append(("p", ["Nothing to list."], ""))
+
     # --- how to read ---
     doc.append(("h2", "How to read this report", True))
     doc.append(("h3", "Where it comes from"))
@@ -1008,6 +1070,8 @@ def _md_cell(cell: Cell) -> str:
         return "".join(_md_cell(c) for c in cell)
     if isinstance(cell, Lines):
         return "; ".join(_md_cell(c) for c in cell.items)
+    if isinstance(cell, Plain):
+        return _md_text(cell)
     if isinstance(cell, Repo):
         return _code(cell)
     if isinstance(cell, Sev):
@@ -1029,7 +1093,7 @@ def render_markdown(r: dict[str, Any], title: str = "") -> str:
         elif kind == "tiles":
             out += [" · ".join(f"**{v}** {label}" for v, label, _cls in b[1]), ""]
         elif kind in ("h2", "h3"):
-            out += [("## " if kind == "h2" else "### ") + b[1], ""]
+            out += [("## " if kind == "h2" else "### ") + _md_cell(b[1]), ""]
         elif kind == "p":
             out += [_md_cell(b[1]), ""]
         elif kind == "bars":
@@ -1037,7 +1101,7 @@ def render_markdown(r: dict[str, Any], title: str = "") -> str:
         elif kind == "list":
             out += [f"- {_md_cell(item)}" for item in b[1]] + [""]
         elif kind == "table":
-            out.append("| " + " | ".join(b[1]) + " |")
+            out.append("| " + " | ".join(_md_cell(h) for h in b[1]) + " |")
             out.append("|" + "|".join("---:" if i in b[3] else "---"
                                       for i in range(len(b[1]))) + "|")
             out += ["| " + " | ".join(_md_cell(c).replace("|", "\\|") for c in row) + " |"
@@ -1046,14 +1110,6 @@ def render_markdown(r: dict[str, Any], title: str = "") -> str:
         elif kind == "footer":
             out += ["---", "", f"<sub>{_FOOT}</sub>"]
     return "\n".join(out) + "\n"
-
-
-def _md_text(text: str) -> str:
-    """Text that is no code, with what Markdown would read as markup escaped."""
-    s = str(text).replace("\n", " ").replace("\r", " ")
-    for ch in "\\`*_[]<>#|@":
-        s = s.replace(ch, "\\" + ch)
-    return s
 
 
 # HTML
@@ -1069,6 +1125,8 @@ def _html_cell(cell: Cell) -> str:
         return "".join(f"<div>{_html_cell(c)}</div>" for c in cell.items)
     if isinstance(cell, Tool):
         return f'<code class="tool">{_h(cell)}</code>'
+    if isinstance(cell, Plain):
+        return _h(cell)
     if isinstance(cell, Repo):
         return f"<code>{_h(cell)}</code>"
     if isinstance(cell, Sev):

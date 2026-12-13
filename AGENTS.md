@@ -57,10 +57,11 @@ Without the `[treesitter]` extra the multi-language tests skip; with it, a faile
 
 - `agents_md.py` — the usage guide for agents that read a project file (`render(tools)`; `merge` between its markers). Imports nothing from graphlore.
 - `clients.py` — the MCP clients `graphlore setup` knows. Imports nothing from graphlore. A client format changes only with its page re-read (`docs/clients.md` cites them).
-- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `review`, `report`, `hook`.
+- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `plugins`, `review`, `report`, `hook`.
 - `hooks.py` — `graphlore hook pre|post`, Claude Code's and Codex's command hooks. It runs on every tool call of an agent: it imports only `config` and the standard library (never `server`), exits 0, and is silent on any error and under `GRAPHLORE_HOOKS=0`.
 - `oauth.py` — OAuth for the HTTP transport, graphlore as a resource server. pyjwt is the `remote` extra; the key fetch is network egress. Imports only `config`.
 - `config.py` — `env(name)` reads `GRAPHLORE_<name>`; holds `PROJECT_DIR` and `OUT_DIR_NAME`.
+- `plugin.py` — `GRAPHLORE_PLUGINS` (`docs/plugins.md`): finding them; `check_tool`, every tool's rules. Imports only `config`.
 - `engine.py` — the native engine from the Python side: `refusal()`, `build()` / `cluster()` in a child process, `file_spans()`, `load_json()`. It never imports `graphlore_engine` at module import.
 - `graph.py` — loads `graph.json`, schema-tolerant accessors, adjacency, BFS, cycles, the relation sets, shared state, routes, token estimation. No MCP dependency.
 - `algorithms.py` — graph algorithms over plain adjacency maps (routes, PageRank, betweenness, dominators, bridges). Deterministic. Imports nothing from graphlore.
@@ -75,7 +76,7 @@ Without the `[treesitter]` extra the multi-language tests skip; with it, a faile
 - `viz.py` — `graph.html`, the offline view of the graph (`viewer.html`: no library, a CSP that allows no request). Repository text is escaped and shown as text, never as markup. What the page works out itself is a marked block with a Python twin that a test holds; a new view is a route and a screen. Read its entry in `docs/internals.md` before changing the page or its analysis; run `benchmarks/viz_cost.py` and `benchmarks/viz_page.mjs` after. Imports only `graph`.
 - `embed.py` — the optional dense tier of the built-in search (model2vec, the `[embed]` extra), its model loaded in a thread with a time limit (`GRAPHLORE_EMBED_LOAD_TIMEOUT`), never under `_MODEL_LOCK`. Imports only `config`.
 - `search.py` — graphlore's own code search, behind `graphlore_locate` and the duplication scan. Its kernel has a native port; `tests/fixtures/search_golden.json` is the contract both meet bit for bit.
-- `server.py` — the whole MCP surface in one ~8,600-line module: the `mcp` instance, 33 tools, resources, prompts, toolset trimming, the opt-in watcher, HTTP bearer auth and `main()`.
+- `server.py` — the whole MCP surface: the `mcp` instance, 33 tools, resources, prompts, toolset trimming, `PluginAPI`, the watcher, HTTP auth, `main()`.
 - `change_review.py`, `audit_report.py` — `graphlore review` (a commit range) and `graphlore report` (the repository), on top of the stack: the tools' own functions joined into one report. Deterministic, offline, no model, no score.
 
 `graphlore_build` runs the native engine in a child process (`engine.build` / `engine.cluster`, an argv list with no shell), after `engine.refusal` says it can. `query`, `path` and `explain` are graph.json tools, and community naming is sampling or `graphlore_set_labels` only. **graph.json analysis** tools read the graph directly and must keep working with no optional extras installed.
@@ -129,6 +130,7 @@ The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-pl
 - `docs/concepts.md` — resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - `docs/review.md`, `docs/report.md` — `graphlore review`, the root `action.yml` (a GitHub Action) and a GitLab CI job; `graphlore report`
 - `docs/workspace.md` — a folder of several repositories built and read as one graph
+- `docs/plugins.md` — writing, enabling a plugin
 - `docs/configuration.md` — running, the plugins, toolsets, transports, the network table, environment variables
 - `docs/clients.md` — each MCP client's config file, key, add command and limits, with the page each was read from; `graphlore setup`, `graphlore agents-md`
 - `docs/demo/` — the README's two videos, replays of recorded sessions (`session.py`, `player.html`, `render.mjs`). Nothing is written by hand: record again, never edit `session*.json`, and keep the README's list under each in step. No Markdown goes there
@@ -196,4 +198,4 @@ A language's name-binding rules are read out of its specification and its compil
 
 ## Tests
 
-Everything is in `tests/test_tools.py`, except the native engine's end-to-end tests, which are in `tests/test_engine.py` and skip themselves when `graphlore_engine` is not installed; its Rust tests are in `engine/tests/`. An autouse fixture clears `GRAPHLORE_ENGINE` for every test. `tests/conftest.py` pins `server.TOOLSET = "full"` for every test: `server.main()` trims the shared `server.mcp` for real, and the default is `lean`. Tests call tool functions directly (`server.graphlore_overview(as_json=True)`) and parse the result. The `project` fixture gives a temp project with the 5-node fixture graph; `empty_project` has no graph. Tests needing a specific shape write their own `graphlore-out/graph.json` into `tmp_path` and repoint `PROJECT_DIR`. Protocol-level behavior (schemas, sampling) uses the SDK's in-memory `Client(server.mcp)` driven by `asyncio.run`; there is no pytest-asyncio. Freshness/diff tests build a real git repo in `tmp_path`.
+Everything is in `tests/test_tools.py`, except the native engine's end-to-end tests (`tests/test_engine.py`, skipped without `graphlore_engine`); its Rust tests are in `engine/tests/`. An autouse fixture clears `GRAPHLORE_ENGINE` for every test. `tests/conftest.py` pins `server.TOOLSET = "full"` for every test: `server.main()` trims the shared `server.mcp` for real, and the default is `lean`. Tests call tool functions directly (`server.graphlore_overview(as_json=True)`) and parse the result. The `project` fixture gives a temp project with the 5-node fixture graph; `empty_project` has no graph. Tests needing a specific shape write their own `graphlore-out/graph.json` into `tmp_path` and repoint `PROJECT_DIR`. Protocol-level behavior (schemas, sampling) uses the SDK's in-memory `Client(server.mcp)` driven by `asyncio.run`; there is no pytest-asyncio. Freshness/diff tests build a real git repo in `tmp_path`.

@@ -1,0 +1,21 @@
+# A sample graphlore plugin (docs/plugins.md). Install it beside graphlore
+# (`pip install ./examples/plugin-markers`) and enable it with
+# GRAPHLORE_PLUGINS=markers; or, without installing, put this folder on
+# PYTHONPATH and name the function:
+# GRAPHLORE_PLUGINS=markers=graphlore_markers:register.
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "graphlore-markers"
+version = "0.1.0"
+description = "A sample graphlore plugin: TODO / FIXME comments, and the dependencies a 'graphlore: uses' comment declares."
+requires-python = ">=3.11"
+dependencies = ["graphlore"]
+
+[project.entry-points."graphlore.plugins"]
+markers = "graphlore_markers:register"
+
+[tool.hatch.build.targets.wheel]
+include = ["graphlore_markers.py"]

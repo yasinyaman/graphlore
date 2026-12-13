@@ -21,11 +21,27 @@ All notable changes to this project are documented here. The format is based on
   tools on graphlore and to treat a wrong, empty or slow answer as a finding.
 - **`graphlore_build` takes `as_json`**, like the other tools: the build's
   report, a re-clustering and every refusal come back as one JSON object.
-
-### Fixed
-- **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The
-  refusal of a path outside the project came back as plain text, without
-  `isError`.
+- **Plugins: third-party code that adds to graphlore** (`docs/plugins.md`). A
+  plugin is a `register(api)` function, found by an entry point of the
+  `graphlore.plugins` group or named as `name=package.module:register`, and
+  loaded only when `GRAPHLORE_PLUGINS` names it (`all` for every installed
+  one; unset, nothing loads). Through `api` (`server.PluginAPI`, plugin API 1)
+  it adds MCP tools named `<plugin>_...`, which go through graphlore's own
+  registration (structuredContent, isError, `project_unknown`) and meet the
+  same rules as graphlore's tools, now held in one place (`plugin.check_tool`);
+  prompts; resources under `graphlore://plugin/<plugin>/`; a section of
+  `graphlore report`, escaped like repository text, whose findings join the
+  register as `plugin:<name>:<kind>`; a section of `graphlore review`; and
+  edges, which join the resolved edges every node tool walks at read time,
+  each with `resolved_by: "plugin:<name>"`, and are never written to
+  graph.json. A plugin is loaded whole or not at all: one that breaks a rule
+  or raises is named on stderr with the reason and the server starts without
+  it. Every toolset keeps a plugin's tools, the server's instructions name
+  them, and the boot line names the plugins loaded. `graphlore plugins` lists
+  the installed plugins, the enabled ones and what each adds, or why it did
+  not load. `examples/plugin-markers` is a complete one: TODO / FIXME comments
+  as a tool and a report section, and the dependencies a `graphlore: uses`
+  comment declares as edges.
 
 ### Changed
 - **`graphlore_neighbors` says where each neighbor is.** A row carries the
@@ -66,6 +82,9 @@ All notable changes to this project are documented here. The format is based on
   runs.
 
 ### Fixed
+- **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The
+  refusal of a path outside the project came back as plain text, without
+  `isError`.
 - **graph.html's packages, and `graphlore_package_apis`, no longer read every
   file again in each new process.** Each source file's package uses are kept
   by the hash of its bytes in one file per project under
@@ -91,6 +110,10 @@ All notable changes to this project are documented here. The format is based on
   repository takes 4.8 s instead of 8.7. Same facts on 2,209 Rust files (this
   repository and the crates under `~/.cargo/registry`) and the same graph.json
   byte for byte. It reaches users with the next release of graphlore-engine.
+- **The report's "A compiler-grade index (SCIP) … was read as well" line
+  listed nothing**: it read the counts one level too high in
+  `graphlore_validate`'s `resolved_edges`; it now names what was confirmed,
+  added and contradicted.
 
 ## [0.13.0] - 2026-12-12
 

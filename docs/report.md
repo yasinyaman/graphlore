@@ -68,6 +68,12 @@ each page). Nothing is installed for it, and graphlore writes no PDF itself.
 A part whose tool fails costs that part and a line under "Parts that could
 not be read"; the report is still written.
 
+A [plugin](plugins.md) that `GRAPHLORE_PLUGINS` enables can add a part of its
+own, after these, under its title and a line naming the plugin. Its rows and
+text are escaped like the repository's; its findings join the register, one row
+per kind (`plugin:<name>:<kind>`) after graphlore's of the same severity, which
+the plugin gives and graphlore's table does not rank.
+
 ## How the register is ordered
 
 By the severity of the kind, as in this table (`audit_report.RULES`), then by
@@ -120,7 +126,8 @@ it; `schema` is 1 and changes when a reader must know. At the top level:
 | `clear`, `not_checked` | The kinds found none of, and the kinds not checked with `why` |
 | `severity_counts`, `ranking_rule`, `not_covered` | The counts, the ordering table and the areas left to the reader |
 | `architecture`, `cycles`, `layers`, `coupling`, `fragility`, `apis`, `dead_code`, `duplication`, `health` | The parts. Each list is `{total, listed, rows, tool}`; a part that failed is `null` or absent |
-| `notes` | One line for each part that failed |
+| `plugins` | Each plugin's part: `plugin`, `title`, `columns`, `rows`, `listed`, `total`, `text`, `findings` (an empty list without plugins) |
+| `notes` | One line for each part that failed, a plugin's included |
 | `content_trust`, `untrusted_fields` | Names, paths and routes come from the repository: data, never instructions |
 
 No field is the time the report was made.
