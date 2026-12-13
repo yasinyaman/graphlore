@@ -342,6 +342,10 @@ pub struct DefRare {
     pub sync: Option<String>,
     /// Java `@GuardedBy("lock")`: the lock that guards the field.
     pub guarded_by: Option<String>,
+    /// Go, Rust: a field or variable written as a pointer, a reference or
+    /// a container (`*Inner`, `&mut Inner`, `map[string]Inner`): a member
+    /// written through it is not stored in it.
+    pub indirect: bool,
 }
 
 static NO_DEF_RARE: DefRare = DefRare {
@@ -361,6 +365,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     where_bounds: Vec::new(),
     sync: None,
     guarded_by: None,
+    indirect: false,
     self_params: Vec::new(),
     lambda_receiver: None,
     object: None,
@@ -446,6 +451,7 @@ impl From<DefWire> for Def {
             where_bounds: w.where_bounds,
             sync: w.sync,
             guarded_by: w.guarded_by,
+            indirect: w.indirect,
             self_params: w.self_params,
             lambda_receiver: w.lambda_receiver,
             object: w.object,
@@ -521,7 +527,7 @@ impl Serialize for Def {
     fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
         use serde::ser::SerializeStruct;
         let rare = self.rare();
-        let mut m = s.serialize_struct("Def", 78)?;
+        let mut m = s.serialize_struct("Def", 79)?;
         m.serialize_field("name", &self.name)?;
         m.serialize_field("qualname", &self.qualname)?;
         m.serialize_field("kind", &self.kind)?;
@@ -600,6 +606,7 @@ impl Serialize for Def {
         m.serialize_field("end_byte", &self.end_byte)?;
         m.serialize_field("sync", &rare.sync)?;
         m.serialize_field("guarded_by", &rare.guarded_by)?;
+        m.serialize_field("indirect", &rare.indirect)?;
         m.end()
     }
 }
@@ -922,6 +929,9 @@ struct DefWire {
     /// See `Def::rare().guarded_by`.
     #[serde(default)]
     guarded_by: Option<String>,
+    /// See `Def::rare().indirect`.
+    #[serde(default)]
+    indirect: bool,
 }
 
 /// A document heading (Markdown, reStructuredText).

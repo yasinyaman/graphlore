@@ -810,6 +810,7 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     start_byte: node.start_byte(),
                     end_byte: node.end_byte(),
                     rare: DefRare {
+                        indirect: false,
                         owner_targs: Vec::new(),
                         owner,
                         object: None,

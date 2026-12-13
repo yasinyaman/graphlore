@@ -2847,8 +2847,16 @@ impl<'a> Project<'a> {
                     && (matches!(self.family[r.0], Some(Family::C | Family::Jvm | Family::Swift))
                         || (matches!(
                             self.family[r.0],
-                            Some(Family::Go | Family::Rust | Family::Ecma)
+                            Some(Family::Go | Family::Rust | Family::Ecma | Family::Python)
                         ) && def.declared_type.is_some()));
+                // Python `Alias = Inner` at module level, with no annotation:
+                // an alias where a type is written (PEP 484, "Type aliases";
+                // PEP 613: an unannotated assignment of a class is one)
+                let py_alias = k == DefKind::Variable
+                    && *self.types_only.borrow()
+                    && self.family[r.0] == Some(Family::Python)
+                    && def.parent.is_none()
+                    && def.declared_type.is_none();
                 // `typedef struct reader { … } reader;`: the struct written
                 // inside the alias, which holds the members
                 let inside = c_alias
@@ -2862,13 +2870,21 @@ impl<'a> Project<'a> {
                             .collect::<Vec<DefRef>>()
                     })
                     .and_then(|v| (v.len() == 1).then(|| v[0]));
-                let aliased = inside.or_else(|| {
-                    c_alias
-                        .then_some(def.declared_type.as_ref())
-                        .flatten()
-                        .and_then(|ty| self.type_of_path(r.0, def.parent, ty, true))
-                        .filter(|t| *t != r && self.is_type_like(*t))
-                });
+                let aliased = inside
+                    .or_else(|| {
+                        c_alias
+                            .then_some(def.declared_type.as_ref())
+                            .flatten()
+                            .and_then(|ty| self.type_of_path(r.0, def.parent, ty, true))
+                            .filter(|t| *t != r && self.is_type_like(*t))
+                    })
+                    .or_else(|| {
+                        py_alias
+                            .then_some(def.value_path.as_ref())
+                            .flatten()
+                            .and_then(|v| self.type_of_path(r.0, def.parent, v, true))
+                            .filter(|t| *t != r && self.def(*t).kind.is_class_like())
+                    });
                 if let Some(t) = aliased {
                     Some((self.specialization_for(t, &def.rare().alias_args), conf))
                 } else if k.is_class_like() || k == DefKind::TypeAlias {
@@ -5038,6 +5054,29 @@ impl<'a> Project<'a> {
             || (k == DefKind::TypeAlias && self.family[t.0] == Some(Family::Go))
             || self.ecma_object_alias(t)
             || self.c_struct_alias(t)
+    }
+
+    /// Whether a member written inside `t` (`t.n = 1` written as `o.t.n = 1`)
+    /// changes `t` itself (state.rs `c_enclosing`): C, C++ by the syntax
+    /// alone (`.`, never `->`); a Go or Rust field or variable not written as
+    /// a pointer, a reference or a container, of a struct type; a C# or
+    /// Swift one whose type is a `struct`. In Java, Kotlin, Scala, Python,
+    /// JS / TS, PHP and Ruby every object is reached by reference.
+    fn holds_by_value(&self, t: DefRef) -> bool {
+        let d = self.def(t);
+        match self.family[t.0] {
+            Some(Family::C) => true,
+            Some(Family::Go | Family::Rust) => {
+                !d.rare().indirect
+                    && self.held_type(t).is_some_and(|c| {
+                        matches!(self.def(c).kind, DefKind::Struct | DefKind::Class | DefKind::Enum)
+                    })
+            }
+            Some(Family::CSharp | Family::Swift) => {
+                self.held_type(t).is_some_and(|c| self.def(c).kind == DefKind::Struct)
+            }
+            _ => false,
+        }
     }
 
     /// A C, C++ alias of a struct or union written without a tag
@@ -18628,6 +18667,12 @@ fn resolve_file(
                         // a mutating method's name means a change only
                         // on a collection or a builder
                         if r.context == "mutate" && !p.def(t).container {
+                            continue;
+                        }
+                        // a member written through `.` writes the one around
+                        // it only where that holds its value
+                        if r.kind == RefKind::Write && r.context == "member" && !p.holds_by_value(t)
+                        {
                             continue;
                         }
                         // A constructor setting its own object's fields builds

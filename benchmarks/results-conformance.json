@@ -1,6 +1,6 @@
 {
- "passed": 3194,
- "total": 3603,
+ "passed": 3202,
+ "total": 3611,
  "cases": [
   {
    "id": "python/module-function",
@@ -24738,6 +24738,54 @@
   },
   {
    "id": "cpp/declaration-with-a-function-argument-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-an-implicit-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-an-explicit-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-a-type-statement-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-written-through-a-chain-of-properties",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "go/member-of-a-value-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/member-of-a-struct-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "swift/member-of-a-struct-property-writes-the-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/member-of-an-owned-field-writes-the-field",
    "ok": true,
    "missing": [],
    "unwanted": []

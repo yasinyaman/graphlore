@@ -1204,11 +1204,20 @@ fn targets<'t>(
         let ks = kids(t);
         match ks.as_slice() {
             [one] => targets(*one, src, ctx, out, depth + 1),
-            [base, .., last] if last.kind_str() == "navigation_suffix" => {
-                if let (Some(mut p), Some(name)) =
-                    (path_of(*base, src), kids(*last).into_iter().last())
-                {
-                    p.push(text(name, src));
+            // (Kotlin `o.st.n = 1`: every suffix is a member on the way; with
+            // an index or a call between them, `o.xs[0].n`, the member's
+            // owner is no path)
+            [base, rest @ ..]
+                if rest.last().is_some_and(|l| l.kind_str() == "navigation_suffix") =>
+            {
+                if !rest.iter().all(|s| s.kind_str() == "navigation_suffix") {
+                    return;
+                }
+                if let Some(mut p) = path_of(*base, src) {
+                    for s in rest {
+                        let Some(name) = kids(*s).into_iter().last() else { return };
+                        p.push(text(name, src));
+                    }
                     out.push((t, p, ctx));
                 }
             }
@@ -1243,33 +1252,46 @@ fn targets<'t>(
 /// C, C++ `r->path.data = p`, `h2c->state.length -= n`: a member reached
 /// through `.` is stored inside the object before the dot, so a write of it
 /// changes that object too: a write (context `member`, not the `mutate` a
-/// method's name guesses) of each enclosing
-/// member or variable, up to the first `->`, `*`, subscript or call: past
-/// those the object is reached through a pointer and is not written (ISO C
-/// 6.5.2.3: `.` designates a member of the structure or union itself).
+/// method's name guesses) of each enclosing member or variable, up to the
+/// first `->`, `*`, subscript or call: past those the object is reached
+/// through a pointer and is not written (ISO C 6.5.2.3: `.` designates a
+/// member of the structure or union itself). Go, Rust, C# and Swift write
+/// `.` for a member of a value and of a reference alike: the enclosing
+/// writes are offered the same way and the resolver keeps those whose
+/// member holds its value (a Go or Rust field not written as a pointer or a
+/// reference, a C# or Swift field of a `struct` type).
 fn c_enclosing<'t>(t: Node<'t>, src: &[u8], out: &mut Vec<(Node<'t>, Vec<String>, &'static str)>) {
-    if !matches!(crate::parse::current(), Some(crate::lang::Lang::C | crate::lang::Lang::Cpp)) {
-        return;
-    }
+    use crate::lang::Lang;
+    let lang = crate::parse::current();
+    // (the member expression's kind and its object's field)
+    let (kind, object) = match lang {
+        Some(Lang::C | Lang::Cpp) => ("field_expression", "argument"),
+        Some(Lang::Rust) => ("field_expression", "value"),
+        Some(Lang::Go) => ("selector_expression", "operand"),
+        Some(Lang::CSharp) => ("member_access_expression", "expression"),
+        Some(Lang::Swift) => ("navigation_expression", "target"),
+        _ => return,
+    };
     let mut cur = t;
     for _ in 0..MAX_CLIMB {
-        if cur.kind_str() != "field_expression"
-            || !cur.by_field("operator").is_some_and(|o| text(o, src) == ".")
+        if cur.kind_str() != kind {
+            return;
+        }
+        if matches!(lang, Some(Lang::C | Lang::Cpp))
+            && !cur.by_field("operator").is_some_and(|o| text(o, src) == ".")
         {
             return;
         }
-        let Some(obj) = cur.by_field("argument") else { return };
-        match obj.kind_str() {
-            "field_expression" => {
-                let Some(p) = member_path(obj, src) else { return };
-                out.push((obj, p, "member"));
-                cur = obj;
-            }
-            "identifier" => {
-                out.push((obj, vec![bare_name(obj, src)], "member"));
-                return;
-            }
-            _ => return,
+        let Some(obj) = cur.by_field(object) else { return };
+        if obj.kind_str() == kind {
+            let Some(p) = member_path(obj, src) else { return };
+            out.push((obj, p, "member"));
+            cur = obj;
+        } else if matches!(obj.kind_str(), "identifier" | "simple_identifier") {
+            out.push((obj, vec![bare_name(obj, src)], "member"));
+            return;
+        } else {
+            return;
         }
     }
 }

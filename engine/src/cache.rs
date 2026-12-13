@@ -41,8 +41,9 @@ pub const CACHE_DIR: &str = "cache";
 /// and a request URL a local `const` holds (0.5.85); 46 keeps the
 /// fingerprints of the functions' bodies (0.5.86); 47 keeps the
 /// concurrency ranges; 48 reads them in C and C++ too, with the member
-/// around one written through `.` (0.5.87).
-pub const FORMAT: u32 = 48;
+/// around one written through `.`; 49 keeps whether a field is written as a
+/// pointer or reference (0.5.87).
+pub const FORMAT: u32 = 49;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

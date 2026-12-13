@@ -401,6 +401,101 @@ fn c_a_member_written_through_a_dot_writes_the_member_around_it() {
 }
 
 #[test]
+fn python_members_through_a_field_declared_with_an_alias() {
+    let (got, _) = state(
+        "py_alias",
+        &[(
+            "a.py",
+            "from typing import TypeAlias\n\n\nclass Inner:\n    n = 0\n    m = 0\n    k = 0\n\n\n\
+             Alias = Inner\nAlias2: TypeAlias = Inner\ntype Alias3 = Inner\n\n\n\
+             class Outer:\n    st: Alias\n    s2: Alias2\n    s3: Alias3\n\n\n\
+             def put(o: Outer):\n    o.st.n = 1\n    o.s2.m = 2\n    o.s3.k = 3\n",
+        )],
+    );
+    has(&got, &[("put()", "writes", "n"), ("put()", "writes", "m"), ("put()", "writes", "k")]);
+}
+
+#[test]
+fn kotlin_a_member_written_through_a_chain_of_properties() {
+    let (got, _) = state(
+        "kt_chain",
+        &[(
+            "a.kt",
+            "class Inner {\n    var n = 0\n}\n\nclass Outer {\n    val st: Inner = Inner()\n    val xs = listOf(Inner())\n}\n\n\
+             fun put(o: Outer) { o.st.n = 1 }\nfun item(o: Outer) { o.xs[0].n = 2 }\n",
+        )],
+    );
+    has(&got, &[("put()", "writes", "n")]);
+    // (`o.xs[0].n`: the member's owner is the list's element, no path)
+    lacks(&got, &[("item()", "writes", "n"), ("put()", "writes", "st")]);
+}
+
+#[test]
+fn a_member_written_through_a_value_writes_the_member_around_it() {
+    let (got, _) = state(
+        "go_value",
+        &[
+            ("go.mod", "module m\n"),
+            (
+                "a.go",
+                "package m\n\ntype Inner struct{ N int }\ntype Outer struct {\n\tSt  Inner\n\tPtr *Inner\n\tM   map[string]Inner\n}\n\n\
+                 var G Outer\n\nfunc Put(o *Outer) { o.St.N = 1 }\nfunc Through(o *Outer) { o.Ptr.N = 2 }\nfunc Global() { G.St.N = 3 }\n",
+            ),
+        ],
+    );
+    has(
+        &got,
+        &[
+            ("Put()", "writes", "N"),
+            ("Put()", "writes", "St"),
+            ("Global()", "writes", "St"),
+            ("Global()", "writes", "G"),
+        ],
+    );
+    lacks(&got, &[("Through()", "writes", "Ptr")]);
+    let (got, _) = state(
+        "cs_value",
+        &[(
+            "a.cs",
+            "struct Inner { public int N; }\nclass Box { public int N; }\nclass Outer {\n    public Inner St;\n    public Box B = new Box();\n}\n\
+             static class F {\n    static void Put(Outer o) { o.St.N = 1; }\n    static void Ref(Outer o) { o.B.N = 2; }\n}\n",
+        )],
+    );
+    has(&got, &[(".Put()", "writes", "N"), (".Put()", "writes", "St")]);
+    lacks(&got, &[(".Ref()", "writes", "B")]);
+    let (got, _) = state(
+        "swift_value",
+        &[(
+            "a.swift",
+            "struct Inner {\n    var n = 0\n}\nclass Box {\n    var n = 0\n}\nclass Outer {\n    var st = Inner()\n    var b = Box()\n}\n\n\
+             func put(o: Outer) { o.st.n = 1 }\nfunc ref(o: Outer) { o.b.n = 2 }\n",
+        )],
+    );
+    has(&got, &[("put()", "writes", "n"), ("put()", "writes", "st")]);
+    lacks(&got, &[("ref()", "writes", "b")]);
+    let (got, _) = state(
+        "rust_value",
+        &[
+            ("Cargo.toml", "[package]\nname = \"m\"\nversion = \"0.1.0\"\n"),
+            (
+                "src/lib.rs",
+                "pub struct Inner { pub n: i32 }\npub struct Outer<'a> { pub st: Inner, pub r: &'a mut Inner }\n\n\
+                 pub fn put(o: &mut Outer) { o.st.n = 1; }\npub fn through(o: &mut Outer) { o.r.n = 2; }\n",
+            ),
+        ],
+    );
+    has(&got, &[("put()", "writes", "n"), ("put()", "writes", "st")]);
+    lacks(&got, &[("through()", "writes", "r")]);
+    // Java reaches every object by reference
+    let (got, _) = state(
+        "java_ref",
+        &[("A.java", "class Inner { int n; }\nclass Outer { Inner st = new Inner(); }\nclass F { static void put(Outer o) { o.st.n = 1; } }\n")],
+    );
+    has(&got, &[(".put()", "writes", "n")]);
+    lacks(&got, &[(".put()", "writes", "st")]);
+}
+
+#[test]
 fn ruby_and_php() {
     let (got, _) = state(
         "rb",

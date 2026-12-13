@@ -2320,6 +2320,42 @@ type Misread<'t> = (String, Vec<String>, Vec<Node<'t>>, Vec<Node<'t>>, Vec<Node<
 /// function has as a local or parameter, or `Random rnd(seed());` with a
 /// call where a type would be: a variable constructed from them, which the
 /// grammar reads as the declaration of a function.
+/// Python `type Alias = Inner` (3.12) and `Alias: TypeAlias = Inner`: the
+/// class named on the right, which the alias is (PEP 695, PEP 613), never
+/// the `TypeAlias` annotation.
+fn python_aliased(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Python) {
+        return None;
+    }
+    let right = node.by_field("right")?;
+    let right = if right.kind_str() == "type" { kids(right).into_iter().next()? } else { right };
+    matches!(right.kind_str(), "identifier" | "attribute").then(|| path_of(right, src)).flatten()
+}
+
+/// Go, Rust: a field or variable whose written type is a pointer, a
+/// reference or a container (`*Inner`, `&mut Inner`, `[]Inner`,
+/// `map[string]Inner`, a channel, a function, an interface): what is reached
+/// through it is not stored in it.
+fn written_indirect(node: Node) -> bool {
+    let lang = crate::parse::current();
+    if !matches!(lang, Some(crate::lang::Lang::Go | crate::lang::Lang::Rust)) {
+        return false;
+    }
+    let Some(t) = node.by_field("type") else { return false };
+    match lang {
+        Some(crate::lang::Lang::Go) => matches!(
+            t.kind_str(),
+            "pointer_type"
+                | "slice_type"
+                | "map_type"
+                | "channel_type"
+                | "function_type"
+                | "interface_type"
+        ),
+        _ => matches!(t.kind_str(), "reference_type" | "pointer_type"),
+    }
+}
+
 fn misread_variable<'t>(
     n: Node<'t>,
     src: &[u8],
@@ -16514,7 +16550,13 @@ fn add_extras(
             decl_only: *state && is_extern(*node, src),
             container: crate::state::holds_container(*node, src),
             value_path: state_value_path(*node, src),
-            declared_type: if inline.is_some() { None } else { written_type(*node, src) },
+            declared_type: if inline.is_some() {
+                None
+            } else if *kind == crate::facts::DefKind::TypeAlias {
+                python_aliased(*node, src).or_else(|| written_type(*node, src))
+            } else {
+                written_type(*node, src)
+            },
             written_head: written_head(*node, src),
             wraps: written_sealed(*node, src).then(|| written_type(*node, src)).flatten(),
             sealed: written_sealed(*node, src),
@@ -16541,6 +16583,7 @@ fn add_extras(
             start_byte: node.start_byte(),
             end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
             rare: DefRare {
+                indirect: *state && written_indirect(*node),
                 owner_targs: Vec::new(),
                 owner,
                 object: None,

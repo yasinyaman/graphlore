@@ -15178,6 +15178,53 @@ case("cpp", "declaration-with-a-function-argument-is-a-variable", "`T x(f);` whe
      [("start", "calls", "Runner.go"), ("start", "indirect_call", "work")],
      source="ISO C++ [dcl.ambig.res]p1 (a declaration that could be a function declaration with a parameter of type `work` is one only where `work` is a type); clang ParseDecl.cpp isCXXFunctionDeclarator, which asks Sema whether each name is a type")
 
+# The gaps nginx showed, checked in the other languages: a field declared with
+# an alias, a member written through a chain, a member of a value.
+PYA = "PEP 484 'Type aliases', PEP 613 'Explicit Type Aliases', PEP 695 'type statement'"
+case("python", "field-declared-with-an-implicit-alias", "`Alias = Inner` at module level is an alias: a field annotated `Alias` holds an Inner",
+     PYA, {"a.py": "class Inner:\n    n = 0\n\n\nAlias = Inner\n\n\nclass Outer:\n    st: Alias\n\n\ndef put(o: Outer):\n    o.st.n = 1\n"},
+     [("put", "writes", "Inner.n")],
+     source="PEP 484, 'Type aliases' (defined by simple variable assignments); typing spec aliases.html, 'Type aliases' (an unannotated module-level assignment of a class)")
+case("python", "field-declared-with-an-explicit-alias", "`Alias: TypeAlias = Inner` is Inner, not the TypeAlias annotation",
+     PYA, {"a.py": "from typing import TypeAlias\n\n\nclass Inner:\n    n = 0\n\n\nAlias: TypeAlias = Inner\n\n\nclass Outer:\n    st: Alias\n\n\ndef put(o: Outer):\n    o.st.n = 1\n"},
+     [("put", "writes", "Inner.n")],
+     source="PEP 613, 'Specification' (the annotated name is an alias of the assigned type)")
+case("python", "field-declared-with-a-type-statement-alias", "`type Alias = Inner` names Inner",
+     PYA, {"a.py": "class Inner:\n    n = 0\n\n\ntype Alias = Inner\n\n\nclass Outer:\n    st: Alias\n\n\ndef put(o: Outer):\n    o.st.n = 1\n"},
+     [("put", "writes", "Inner.n")], since="3.12",
+     source="PEP 695, 'Generic Type Alias' / the `type` statement (The Python Language Reference 7.15)")
+case("kotlin", "member-written-through-a-chain-of-properties", "`o.st.n = 1` writes `n` of the type `st` holds, not a member `n` of `o`'s type",
+     "Kotlin specification, 'Assignments' (the left-hand side is a navigation expression; its receiver is evaluated first)",
+     {"a.kt": "class Inner {\n    var n = 0\n}\n\nclass Outer {\n    val st: Inner = Inner()\n    var n = 0\n}\n\nfun put(o: Outer) {\n    o.st.n = 1\n}\n"},
+     [("put", "writes", "Inner.n")], [("put", "writes", "Outer.n")],
+     source="kotlinlang.org/spec/statements.html, 'Assignments' (simple assignment to a navigation expression a.b)")
+VAL = "a member stored in its object by value"
+case("go", "member-of-a-value-field-writes-the-field", "`o.St.N = 1` with `St Inner` writes St; with `Ptr *Inner` it does not write Ptr",
+     "The Go Programming Language Specification, 'Struct types' and 'Selectors' (a field of struct type is a variable stored in the struct; x.f of a pointer is (*x).f)",
+     {"go.mod": "module m\n", "a.go": "package m\n\ntype Inner struct{ N int }\n\ntype Outer struct {\n\tSt  Inner\n\tPtr *Inner\n}\n\n"
+      "func Put(o *Outer) { o.St.N = 1 }\n\nfunc Through(o *Outer) { o.Ptr.N = 2 }\n"},
+     [("Put", "writes", "Outer.St"), ("Put", "writes", "Inner.N")], [("Through", "writes", "Outer.Ptr")],
+     source="go.dev/ref/spec#Selectors (rule 3: x.f for a pointer x is shorthand for (*x).f) and #Struct_types; go/types: a field selection of a struct value is addressable when its operand is")
+case("csharp", "member-of-a-struct-field-writes-the-field", "`o.St.N = 1` with a struct `St` writes St; with a class it does not",
+     "C# language specification, 16.4.3 'Assignment' and 12.8.7 'Member access' (a field of a struct type is a variable of the containing instance)",
+     {"a.cs": "struct Inner { public int N; }\nclass Box { public int N; }\nclass Outer {\n    public Inner St;\n    public Box B = new Box();\n}\n"
+      "static class F {\n    static void Put(Outer o) { o.St.N = 1; }\n    static void Ref(Outer o) { o.B.N = 2; }\n}\n"},
+     [("F.Put", "writes", "Outer.St"), ("F.Put", "writes", "Inner.N")], [("F.Ref", "writes", "Outer.B")],
+     source="ECMA-334 16.4.3 (assigning a field of a struct variable modifies that variable) and 9.2.2 (instance variables in structs)")
+case("swift", "member-of-a-struct-property-writes-the-property", "`o.st.n = 1` with a struct `st` writes st (its setter runs); with a class it does not",
+     "The Swift Programming Language, 'Structures and Classes' (structures are value types) and 'Properties' (property observers of a value-type property run when a member is set)",
+     {"a.swift": "struct Inner {\n    var n = 0\n}\n\nclass Box {\n    var n = 0\n}\n\nclass Outer {\n    var st = Inner()\n    var b = Box()\n}\n\n"
+      "func put(o: Outer) {\n    o.st.n = 1\n}\n\nfunc ref(o: Outer) {\n    o.b.n = 2\n}\n"},
+     [("put", "writes", "Outer.st"), ("put", "writes", "Inner.n")], [("ref", "writes", "Outer.b")],
+     source="docs.swift.org, 'Structures and Classes', 'Structures and Enumerations Are Value Types'; 'Properties', 'Property Observers' (in-out and member mutation set the whole value)")
+case("rust", "member-of-an-owned-field-writes-the-field", "`o.st.n = 1` with an owned `st: Inner` writes st; through `r: &mut Inner` it does not write r",
+     "The Rust Reference, 'Place expressions and value expressions' and 'Field access expressions' (a field of a place is a place; a field through a reference is auto-dereferenced)",
+     {"Cargo.toml": "[package]\nname = \"m\"\nversion = \"0.1.0\"\n",
+      "src/lib.rs": "pub struct Inner {\n    pub n: i32,\n}\n\npub struct Outer<'a> {\n    pub st: Inner,\n    pub r: &'a mut Inner,\n}\n\n"
+                    "pub fn put(o: &mut Outer) {\n    o.st.n = 1;\n}\n\npub fn through(o: &mut Outer) {\n    o.r.n = 2;\n}\n"},
+     [("put", "writes", "Outer.st"), ("put", "writes", "Inner.n")], [("through", "writes", "Outer.r")],
+     source="doc.rust-lang.org/reference/expressions.html#place-expressions-and-value-expressions and expressions/field-expr.html#automatic-dereferencing")
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

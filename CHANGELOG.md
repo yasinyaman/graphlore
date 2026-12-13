@@ -132,6 +132,22 @@ All notable changes to this project are documented here. The format is based on
   in six languages. Walked from such a field, the walk goes on as before.
 
 ### Fixed
+- **Go, Rust, C#, Swift: writing a member of a field that holds its object by
+  value now writes the field too** (native engine 0.5.87), as `.` does in C:
+  `o.St.N = 1` with a Go `St Inner`, a Rust owned `st: Inner`, a C# `struct`
+  or a Swift `struct` property also writes `St`, and the variable at the root.
+  A pointer, reference, slice, map or class-typed member is not written
+  (`o.Ptr.N = 1` writes `N` only), nor any member in Java, Kotlin, Python,
+  JavaScript, PHP or Ruby, where every object is held by reference. On
+  ripgrep, 100 more `writes` edges: its builders' `config` and `opts`.
+- **Kotlin: `o.st.n = 1` writes `n` of the type `st` holds** (native engine
+  0.5.87). It wrote a member `n` of `o`'s own type; a chain with an index or a
+  call in the middle (`o.xs[0].n = 1`) now writes nothing rather than a guess.
+- **Python: a class attribute declared with a type alias has the aliased
+  class's members** (native engine 0.5.87): `Alias = Inner`,
+  `Alias: TypeAlias = Inner` and `type Alias = Inner`. The explicit form had
+  kept `TypeAlias` as the attribute's type and the `type` statement none, so
+  `o.st.n = 1` through such an attribute had no edge.
 - **C, C++: a member read or written through a field declared with the typedef
   of an untagged struct or union now has its edge** (native engine 0.5.87).
   nginx's `r->headers_in.host`, `h2c->state.length -= size` and
