@@ -7283,6 +7283,8 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     let mut extras: Vec<(Node, Node, crate::facts::DefKind, bool)> = Vec::new();
     let mut state = crate::state::State::new(m.assignment_declares());
     let mut conc = crate::concurrency::Walk::default();
+    conc.types =
+        facts.defs.iter().filter(|d| d.kind.is_class_like()).map(|d| d.name.clone()).collect();
     let reads_sync = crate::concurrency::reads(facts.lang);
     let mut resources: Vec<crate::resources::ResourceUse> = Vec::new();
     // `(node, depth)`; `anc` holds the ancestors of the node being visited

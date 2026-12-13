@@ -1079,6 +1079,7 @@ their spawns and locks are on the edges and their state is never a candidate:
 | … `locked` | 6 | 608 | 9 | 41 | 80 | 0 | 0 |
 | … `concurrent` | 3 | 11 | 0 | 55 | 29 | 0 | 1 |
 | `spawns` edges | 7 | 27 | 0 | 92 | 88 | 0 | 1 |
+| … `fresh` (writes) | 6 | 31 | 0 | 29 | 0 | 1 | 0 |
 | state nodes with `sync` | 4 | 112 | 4 | 8 | 15 | 0 | 0 |
 | race candidates | 1 | 20 | 0 | 19 | 55 | 0 | 0 |
 | left out as `cooperative` / `shared_nothing` | 44 | 0 | 0 | 0 | 0 | 0 | 7 |
@@ -1092,6 +1093,17 @@ apscheduler's `with self._lock:` and `tg.start_soon(…)`, amphp's
 `$runtime->run(function (…) { … })`. Alamofire's top candidate, `Request.error`,
 is a computed property whose setter writes through `Protected`'s lock: the
 engine reads the property, not the store behind it.
+
+A write through a local that holds a new object is `fresh` in these
+languages too ([section 69](engine-rules.md#s69)): `new T(…)` in JavaScript,
+PHP and Scala, a literal, and in Python, Kotlin and Swift a call `T(…)` of a
+class of the same file or of a name in CapWords. A local used inside a
+closure written after it (in every language) is no longer fresh, since the
+closure can run once the object has been handed on. Ruby writes a field
+only through its own methods (`b.n = 1` calls `n=`), so nothing there is
+fresh. The candidates above did not change: okhttp's `HttpUrl.Builder`
+fields are written fresh in `newBuilder()`, and also through `this` in the
+builder's own methods, which a local cannot say.
 
 ### HTTP routes and requests
 

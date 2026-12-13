@@ -102,6 +102,14 @@ All notable changes to this project are documented here. The format is based on
   `cpp/declaration-with-a-function-argument-is-a-variable`).
 
 ### Changed
+- **`fresh` writes in Python, Kotlin, Scala, Swift, JavaScript / TypeScript
+  and PHP** (native engine 0.5.87), read from the syntax: `new T(…)`, a
+  literal, and in Python, Kotlin and Swift a call `T(…)` of a class of the
+  same file or of a name in CapWords (`x = Box(); x.n = 1`). A local used
+  inside a closure written after its declaration is no longer fresh, in
+  every language (Go, Java and C# included): the closure can run after the
+  object has been handed on. Ruby is not read: `b.n = 1` is a method call
+  there. No edge changes, only the `fresh` key.
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the
   plugin adds order cancellation to the sample application in three turns

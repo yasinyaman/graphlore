@@ -598,3 +598,139 @@ fn writes_through_a_fresh_local_until_it_escapes() {
     assert!(!fresh(&g, "Give()", "B"));
     assert!(!fresh(&g, "Param()", "C"));
 }
+
+#[test]
+fn fresh_locals_in_every_other_language() {
+    // Python: a call of the file's own class, or of a name in CapWords, makes
+    // a new object; a lowercase factory does not say so
+    let g = build(
+        "fresh-py",
+        &[(
+            "a.py",
+            "class Box:\n    a: int = 0\n    b: int = 0\n    c: int = 0\n    d: int = 0\n\n\n\
+             def make_box() -> Box:\n    return Box()\n\n\n\
+             def make():\n    x = Box()\n    x.a = 1\n    return x\n\n\n\
+             def give(items: list):\n    y = Box()\n    items.append(y)\n    y.b = 2\n\n\n\
+             def param(z: Box):\n    z.c = 3\n\n\n\
+             def factory():\n    w = make_box()\n    w.d = 4\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+    assert!(!fresh(&g, "param()", "c"));
+    assert!(!fresh(&g, "factory()", "d"));
+
+    let g = build(
+        "fresh-kt",
+        &[(
+            "A.kt",
+            "class Box {\n    var a = 0\n    var b = 0\n    var c = 0\n    var d = 0\n}\n\n\
+             fun makeBox(): Box = Box()\n\n\
+             fun make(): Box {\n    val x = Box()\n    x.a = 1\n    return x\n}\n\n\
+             fun give(items: MutableList<Box>) {\n    val y = Box()\n    items.add(y)\n    y.b = 2\n}\n\n\
+             fun param(z: Box) {\n    z.c = 3\n}\n\n\
+             fun factory() {\n    val w = makeBox()\n    w.d = 4\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+    assert!(!fresh(&g, "param()", "c"));
+    assert!(!fresh(&g, "factory()", "d"));
+
+    let g = build(
+        "fresh-swift",
+        &[(
+            "A.swift",
+            "class Box {\n    var a = 0\n    var b = 0\n    var c = 0\n    var d = 0\n}\n\n\
+             func makeBox() -> Box {\n    return Box()\n}\n\n\
+             func make() -> Box {\n    let x = Box()\n    x.a = 1\n    return x\n}\n\n\
+             func give(items: inout [Box]) {\n    let y = Box()\n    items.append(y)\n    y.b = 2\n}\n\n\
+             func param(z: Box) {\n    z.c = 3\n}\n\n\
+             func factory() {\n    let w = makeBox()\n    w.d = 4\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+    assert!(!fresh(&g, "param()", "c"));
+    assert!(!fresh(&g, "factory()", "d"));
+
+    let g = build(
+        "fresh-scala",
+        &[(
+            "A.scala",
+            "class Box {\n  var a = 0\n  var b = 0\n  var c = 0\n}\n\n\
+             object Use {\n  def make(): Box = {\n    val x = new Box()\n    x.a = 1\n    x\n  }\n\n\
+             \x20 def give(items: scala.collection.mutable.Buffer[Box]): Unit = {\n    val y = new Box()\n    items += y\n    y.b = 2\n  }\n\n\
+             \x20 def param(z: Box): Unit = {\n    z.c = 3\n  }\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+    assert!(!fresh(&g, "param()", "c"));
+
+    let g = build(
+        "fresh-js",
+        &[(
+            "a.js",
+            "class Box {\n  a = 0;\n  b = 0;\n  c = 0;\n}\n\n\
+             function make() {\n  const x = new Box();\n  x.a = 1;\n  return x;\n}\n\n\
+             function give(items) {\n  const y = new Box();\n  items.push(y);\n  y.b = 2;\n}\n\n\
+             /** @param {Box} z */\nfunction param(z) {\n  z.c = 3;\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+
+    let g = build(
+        "fresh-php",
+        &[(
+            "a.php",
+            "<?php\nclass Box {\n    public $a = 0;\n    public $b = 0;\n    public $c = 0;\n}\n\n\
+             function make() {\n    $x = new Box();\n    $x->a = 1;\n    return $x;\n}\n\n\
+             function give(array &$items) {\n    $y = new Box();\n    $items[] = $y;\n    $y->b = 2;\n}\n\n\
+             function param(Box $z) {\n    $z->c = 3;\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "make()", "a"));
+    assert!(!fresh(&g, "give()", "b"));
+    assert!(!fresh(&g, "param()", "c"));
+}
+
+#[test]
+fn a_local_held_by_a_closure_is_not_fresh() {
+    // A closure written after the declaration can be stored and run once the
+    // object has been handed on; the write before it is still fresh
+    let g = build(
+        "fresh-closure-swift",
+        &[(
+            "A.swift",
+            "class Box {\n    var a = 0\n    var b = 0\n}\n\n\
+             class Monitor {\n    var hook: () -> Void = {}\n}\n\n\
+             func later(m: Monitor) -> Box {\n    let x = Box()\n    x.a = 1\n    m.hook = { x.b = 2 }\n    return x\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "later()", "a"));
+    assert!(!fresh(&g, "later()", "b"));
+
+    let g = build(
+        "fresh-closure-js",
+        &[(
+            "a.js",
+            "class Box {\n  a = 0;\n  b = 0;\n}\n\n\
+             function later(hooks) {\n  const x = new Box();\n  x.a = 1;\n  hooks.push(() => { x.b = 2; });\n  return x;\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "later()", "a"));
+    assert!(!fresh(&g, "later()", "b"));
+
+    let g = build(
+        "fresh-closure-go",
+        &[(
+            "a.go",
+            "package a\n\ntype Box struct {\n\tA int\n\tB int\n}\n\n\
+             func later(hooks *[]func()) *Box {\n\tx := &Box{}\n\tx.A = 1\n\t*hooks = append(*hooks, func() { x.B = 2 })\n\treturn x\n}\n",
+        )],
+    );
+    assert!(fresh(&g, "later()", "A"));
+    assert!(!fresh(&g, "later()", "B"));
+}

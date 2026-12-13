@@ -133,12 +133,20 @@ pub struct Walk {
     /// that declares one to the end of its block, and whether it still
     /// holds an object nothing else has been handed.
     locals: Vec<(usize, usize, String, bool)>,
+    /// The names of the file's own classes, structs, interfaces, enums and
+    /// modules: a call of one makes a new object (`Box()` in Kotlin, Swift,
+    /// Python).
+    pub types: std::collections::HashSet<String>,
 }
 
 impl Walk {
     pub fn visit<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], lang: Option<Lang>) {
-        if let Some(l @ (Lang::Go | Lang::Java | Lang::CSharp)) = lang {
-            self.locals(n, src, anc, l);
+        // (Ruby: a field is written only by its own object's methods, so
+        // `b.n = 1` is a call of `n=`, never a write through `b`)
+        if let Some(l) = lang {
+            if !matches!(l, Lang::Rust | Lang::C | Lang::Cpp | Lang::Ruby) {
+                self.locals(n, src, anc, l);
+            }
         }
         match lang {
             Some(Lang::Go) => self.go(n, src),
@@ -160,23 +168,38 @@ impl Walk {
         let block_end = || {
             anc.iter()
                 .rev()
-                .find(|a| matches!(a.kind_str(), "block" | "statement_list"))
+                .find(|a| {
+                    matches!(a.kind_str(), "block" | "statement_list")
+                        || is_block(lang, a.kind_str())
+                })
                 .map(|a| a.end_byte())
         };
-        let fresh_value = |v: Node| match (lang, v.kind_str()) {
-            (Lang::Go, "composite_literal") => true,
-            (Lang::Go, "unary_expression") => {
-                text(v, src).starts_with('&')
-                    && v.by_field("operand").is_some_and(|o| o.kind_str() == "composite_literal")
-            }
-            (Lang::Go, "call_expression") => {
-                v.by_field("function").is_some_and(|f| text(f, src) == "new")
-            }
-            (Lang::Java, "object_creation_expression") => true,
-            (Lang::CSharp, k) => {
-                matches!(k, "object_creation_expression" | "implicit_object_creation_expression")
-            }
-            _ => false,
+        // (Python, PHP, JavaScript: a block at the top level is no
+        // function's, and what it binds is no local)
+        let in_function = || {
+            anc.iter().any(|a| {
+                let k = a.kind_str();
+                match lang {
+                    Lang::Python => matches!(k, "function_definition" | "lambda"),
+                    Lang::Php => matches!(
+                        k,
+                        "function_definition"
+                            | "method_declaration"
+                            | "anonymous_function"
+                            | "arrow_function"
+                    ),
+                    _ => matches!(
+                        k,
+                        "function_declaration"
+                            | "function_expression"
+                            | "function"
+                            | "arrow_function"
+                            | "method_definition"
+                            | "generator_function"
+                            | "generator_function_declaration"
+                    ),
+                }
+            })
         };
         let mut binds: Vec<(Node, Option<Node>)> = Vec::new();
         let mut stmt = n;
@@ -216,20 +239,97 @@ impl Walk {
                     binds.push((name, value));
                 }
             }
-            (_, "identifier") => {
-                self.local_use(n, src, parent, lang);
+            // `b = Box()`
+            (Lang::Python, "assignment")
+                if parent.is_some_and(|p| p.kind_str() == "expression_statement")
+                    && in_function() =>
+            {
+                stmt = parent.unwrap_or(n);
+                if let Some(l) = n.by_field("left").filter(|l| l.kind_str() == "identifier") {
+                    binds.push((l, n.by_field("right")));
+                }
+            }
+            // `val b = Box()`, `var b = Box()`
+            (Lang::Kotlin, "property_declaration")
+                if parent.is_some_and(|p| p.kind_str() == "statements") =>
+            {
+                let cs = kids(n);
+                let name =
+                    cs.iter().find(|c| c.kind_str() == "variable_declaration").and_then(|v| {
+                        kids(*v).into_iter().find(|c| c.kind_str() == "simple_identifier")
+                    });
+                if let Some(name) = name {
+                    let value = cs.iter().rev().find(|c| {
+                        !matches!(
+                            c.kind_str(),
+                            "variable_declaration" | "binding_pattern_kind" | "modifiers"
+                        )
+                    });
+                    binds.push((name, value.copied()));
+                }
+            }
+            (Lang::Swift, "property_declaration")
+                if parent.is_some_and(|p| p.kind_str() == "statements") =>
+            {
+                let name = n.by_field("name").and_then(|p| {
+                    p.by_field("bound_identifier").or_else(|| {
+                        kids(p).into_iter().find(|c| c.kind_str() == "simple_identifier")
+                    })
+                });
+                if let Some(name) = name {
+                    binds.push((name, n.by_field("value")));
+                }
+            }
+            (Lang::Scala, "val_definition" | "var_definition")
+                if parent.is_some_and(|p| p.kind_str() == "block") =>
+            {
+                if let Some(name) = n.by_field("pattern").filter(|p| p.kind_str() == "identifier") {
+                    binds.push((name, n.by_field("value")));
+                }
+            }
+            (Lang::JavaScript | Lang::TypeScript | Lang::Tsx, "variable_declarator")
+                if parent.is_some_and(|p| {
+                    matches!(p.kind_str(), "lexical_declaration" | "variable_declaration")
+                }) && in_function() =>
+            {
+                stmt = parent.unwrap_or(n);
+                if let Some(name) = n.by_field("name").filter(|x| x.kind_str() == "identifier") {
+                    binds.push((name, n.by_field("value")));
+                }
+            }
+            // `$b = new Box();`
+            (Lang::Php, "assignment_expression")
+                if parent.is_some_and(|p| p.kind_str() == "expression_statement")
+                    && in_function() =>
+            {
+                stmt = parent.unwrap_or(n);
+                if let Some(l) = n.by_field("left").filter(|l| l.kind_str() == "variable_name") {
+                    binds.push((l, n.by_field("right")));
+                }
+            }
+            (_, "identifier")
+            | (Lang::Kotlin | Lang::Swift, "simple_identifier")
+            | (Lang::Php, "variable_name") => {
+                self.local_use(n, src, parent, anc, lang);
                 return;
             }
             _ => return,
         }
         let Some(to) = block_end() else { return };
         for (name, value) in binds {
-            let fresh = value.is_some_and(fresh_value);
+            let fresh = value.is_some_and(|v| fresh_value(v, src, lang, &self.types));
             self.locals.push((stmt.end_byte(), to, text(name, src), fresh));
         }
     }
 
-    fn local_use<'t>(&mut self, n: Node<'t>, src: &[u8], parent: Option<Node<'t>>, lang: Lang) {
+    fn local_use<'t>(
+        &mut self,
+        n: Node<'t>,
+        src: &[u8],
+        parent: Option<Node<'t>>,
+        anc: &[Node<'t>],
+        lang: Lang,
+    ) {
         let at = n.start_byte();
         let name = text(n, src);
         let Some(i) = self
@@ -249,18 +349,42 @@ impl Walk {
         let in_spawn = self.ranges.iter().any(|&(lo, hi, f)| {
             f & (SPAWNED | SPAWN_SITE) != 0 && lo >= from && lo <= at && at < hi
         });
+        // A closure written after the declaration holds the local: it can be
+        // stored and run once the object has been handed on (Swift
+        // `monitor.didCreateTask = { _ in interceptor.credential = c }`)
+        let in_closure = anc
+            .iter()
+            .any(|a| a.start_byte() >= from && a.start_byte() <= at && lambda(lang, a.kind_str()));
         let field = |k: &str| parent.and_then(|p| p.by_field(k)).is_some_and(|o| o.id() == n.id());
+        // (Kotlin `b.n`, read as `navigation_expression` and, as an
+        // assignment's target, `directly_assignable_expression`: the local and
+        // the suffix after it)
+        let first_of = |p: Node| {
+            let cs = kids(p);
+            cs.first().is_some_and(|c| c.id() == n.id())
+                && cs.get(1).is_some_and(|c| c.kind_str() == "navigation_suffix")
+        };
         let member_object = match (lang, parent.map(|p| p.kind_str())) {
             (Lang::Go, Some("selector_expression")) => field("operand"),
             (Lang::Java, Some("field_access")) => field("object"),
             (Lang::CSharp, Some("member_access_expression")) => field("expression"),
+            (Lang::Python, Some("attribute")) => field("object"),
+            (Lang::Kotlin, Some("navigation_expression" | "directly_assignable_expression")) => {
+                parent.is_some_and(first_of)
+            }
+            (Lang::Swift, Some("navigation_expression")) => field("target"),
+            (Lang::Scala, Some("field_expression")) => field("value"),
+            (Lang::JavaScript | Lang::TypeScript | Lang::Tsx, Some("member_expression")) => {
+                field("object")
+            }
+            (Lang::Php, Some("member_access_expression")) => field("object"),
             _ => false,
         };
         // (Go `*h = *other`: written through, handed nowhere)
         let deref = lang == Lang::Go
             && parent.is_some_and(|p| p.kind_str() == "unary_expression")
             && parent.is_some_and(|p| text(p, src).starts_with('*'));
-        if in_spawn || !(member_object || deref) {
+        if in_spawn || in_closure || !(member_object || deref) {
             self.locals[i].3 = false;
         } else if member_object {
             self.add(n, FRESH);
@@ -826,6 +950,77 @@ fn call_taken(s: Node, src: &[u8], lang: Lang) -> Option<(Vec<String>, bool)> {
     Some((vec![format!("{}{sep}{release}{paren}", c.recv)], true))
 }
 
+/// Whether `v`, a local's value, is an object made right there: a
+/// construction or a literal. Where the grammar writes a construction as
+/// any call (Kotlin, Swift, Python, Scala's `Box(1)`), a call of one of the
+/// file's own types, or else of a name in CapWords, the convention of each
+/// of those languages for a type (`Box()`; never `make()`).
+fn fresh_value(v: Node, src: &[u8], lang: Lang, types: &std::collections::HashSet<String>) -> bool {
+    let k = v.kind_str();
+    let a_type = |name: &str| types.contains(name) || capwords(name);
+    match lang {
+        Lang::Go => match k {
+            "composite_literal" => true,
+            "unary_expression" => {
+                text(v, src).starts_with('&')
+                    && v.by_field("operand").is_some_and(|o| o.kind_str() == "composite_literal")
+            }
+            "call_expression" => v.by_field("function").is_some_and(|f| text(f, src) == "new"),
+            _ => false,
+        },
+        Lang::Java => k == "object_creation_expression",
+        Lang::CSharp => {
+            matches!(k, "object_creation_expression" | "implicit_object_creation_expression")
+        }
+        Lang::Python => match k {
+            "dictionary"
+            | "list"
+            | "set"
+            | "list_comprehension"
+            | "dictionary_comprehension"
+            | "set_comprehension" => true,
+            "call" => Call::of(v, src, lang).is_some_and(|c| {
+                a_type(&c.name)
+                    || (c.recv.is_empty()
+                        && matches!(
+                            c.name.as_str(),
+                            "dict" | "list" | "set" | "object" | "bytearray"
+                        ))
+                    || matches!(c.name.as_str(), "deque" | "defaultdict")
+            }),
+            _ => false,
+        },
+        Lang::Kotlin | Lang::Swift => match k {
+            "array_literal" | "dictionary_literal" => true,
+            "call_expression" => Call::of(v, src, lang).is_some_and(|c| {
+                // (`Box()`, `pkg.Box()`; not `box.make()` through a value)
+                (c.recv.is_empty() || c.recv.chars().next().is_some_and(|x| x.is_lowercase()))
+                    && a_type(&c.name)
+            }),
+            _ => false,
+        },
+        Lang::Scala => match k {
+            "instance_expression" => true,
+            "call_expression" => {
+                Call::of(v, src, lang).is_some_and(|c| c.recv.is_empty() && a_type(&c.name))
+            }
+            _ => false,
+        },
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => {
+            matches!(k, "new_expression" | "object" | "array")
+        }
+        Lang::Php => matches!(k, "object_creation_expression" | "array_creation_expression"),
+        _ => false,
+    }
+}
+
+/// A name in CapWords: an uppercase first letter and a lowercase one after
+/// (`Box`, `HttpClient`; not `make`, nor a `CONSTANT`).
+fn capwords(name: &str) -> bool {
+    name.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        && name.chars().any(|c| c.is_ascii_lowercase())
+}
+
 /// A block whose statements `paired_locks` reads, by language.
 fn is_block(lang: Lang, kind: &str) -> bool {
     match lang {
@@ -859,6 +1054,28 @@ fn lockish(t: &str) -> bool {
 
 /// The body of a closure written at `a`, by language: the code a spawn
 /// runs or a lock holds.
+/// A function written as an expression, which can run after the statements
+/// around it.
+fn lambda(lang: Lang, kind: &str) -> bool {
+    match lang {
+        Lang::Go => kind == "func_literal",
+        Lang::Java => kind == "lambda_expression",
+        Lang::CSharp => matches!(kind, "lambda_expression" | "anonymous_method_expression"),
+        Lang::Python => kind == "lambda",
+        Lang::Kotlin => matches!(kind, "lambda_literal" | "anonymous_function"),
+        Lang::Scala => kind == "lambda_expression",
+        Lang::Swift => kind == "lambda_literal",
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => {
+            matches!(kind, "arrow_function" | "function_expression" | "function")
+        }
+        Lang::Php => matches!(
+            kind,
+            "anonymous_function" | "anonymous_function_creation_expression" | "arrow_function"
+        ),
+        _ => false,
+    }
+}
+
 fn closure<'t>(a: Node<'t>, lang: Lang) -> Option<Node<'t>> {
     let k = a.kind_str();
     match lang {
