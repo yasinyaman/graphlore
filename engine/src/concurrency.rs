@@ -103,6 +103,25 @@ pub fn flags_at(ranges: &[(usize, usize, u8)], byte: usize) -> u8 {
     out
 }
 
+/// Whether `byte` names a function handed to a spawn (`go worker()`,
+/// `pthread_create(&t, 0, worker, 0)`): the thread it starts holds no lock
+/// taken around it.
+pub fn spawn_site_at(ranges: &[(usize, usize, u8)], byte: usize) -> bool {
+    ranges.iter().any(|&(lo, hi, f)| f & SPAWN_SITE != 0 && lo <= byte && byte < hi)
+}
+
+/// Whether a closure its callee runs under a lock (`held`) covers `byte`,
+/// with no spawn between them: a closure spawned inside it does not hold it.
+pub fn held_at(ranges: &[(usize, usize, u8)], held: &[(usize, usize)], byte: usize) -> bool {
+    let from = ranges
+        .iter()
+        .filter(|&&(lo, hi, f)| f & SPAWNED != 0 && lo <= byte && byte < hi)
+        .map(|&(lo, _, _)| lo)
+        .max()
+        .unwrap_or(0);
+    held.iter().any(|&(lo, hi)| lo <= byte && byte < hi && lo >= from)
+}
+
 /// What runs a function called or named at `byte` on another thread: a
 /// function handed to a spawn, or one called inside a spawned closure.
 pub fn spawn_at(ranges: &[(usize, usize, u8)], byte: usize) -> Option<&'static str> {
@@ -137,6 +156,12 @@ pub struct Walk {
     /// modules: a call of one makes a new object (`Box()` in Kotlin, Swift,
     /// Python).
     pub types: std::collections::HashSet<String>,
+    /// The closures handed to a call: `(call start, call end, closure start,
+    /// closure end)` (`FileFacts::closure_args`).
+    pub closure_args: Vec<(usize, usize, usize, usize)>,
+    /// Where a function calls a closure it takes: `(call start, the
+    /// function's start)`; `locks_closure` reads which are under a lock.
+    pub param_calls: Vec<(usize, usize)>,
 }
 
 impl Walk {
@@ -146,6 +171,9 @@ impl Walk {
         if let Some(l) = lang {
             if !matches!(l, Lang::Rust | Lang::C | Lang::Cpp | Lang::Ruby) {
                 self.locals(n, src, anc, l);
+            }
+            if !matches!(l, Lang::C | Lang::Cpp) {
+                self.closures(n, src, anc, l);
             }
         }
         match lang {
@@ -389,6 +417,65 @@ impl Walk {
         } else if member_object {
             self.add(n, FRESH);
         }
+    }
+
+    /// A closure handed to a call, and a call of a closure a function takes
+    /// as a parameter (`f()`, `block.call`, Ruby `yield`).
+    fn closures<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], lang: Lang) {
+        let k = n.kind_str();
+        let closure = lambda(lang, k) || (lang == Lang::Ruby && matches!(k, "block" | "do_block"));
+        if closure {
+            // (the closure an argument, or a trailing block, of the call
+            // around it: `write { … }`, `f(x -> …)`, `run(argument(lambda))`)
+            if let Some(c) = anc.iter().rev().take(3).find(|a| is_call(a.kind_str())) {
+                if c.start_byte() < n.start_byte() {
+                    self.closure_args.push((
+                        c.start_byte(),
+                        c.end_byte(),
+                        n.start_byte(),
+                        n.end_byte(),
+                    ));
+                }
+            }
+            return;
+        }
+        let called: Option<Option<String>> = if lang == Lang::Ruby && k == "yield" {
+            Some(None)
+        } else if is_call(k) {
+            invoked(n, src, lang).map(Some)
+        } else {
+            None
+        };
+        let Some(name) = called else { return };
+        // the function around, past the closures written inside it
+        let Some(func) = anc.iter().rev().find(|a| function_decl(lang, a.kind_str())) else {
+            return;
+        };
+        let takes = match name {
+            // (Ruby: every method takes a block)
+            None => true,
+            Some(name) => param_names(*func, src).contains(&name),
+        };
+        if takes {
+            self.param_calls.push((n.start_byte(), func.start_byte()));
+        }
+    }
+
+    /// The callables whose closure parameter runs under a lock they take,
+    /// by their start byte, once the walk has every range.
+    pub fn closure_lockers(&self) -> Vec<usize> {
+        self.param_calls
+            .iter()
+            .filter(|&&(at, from)| {
+                self.ranges
+                    .iter()
+                    .any(|&(lo, hi, f)| f & LOCKED != 0 && lo >= from && lo <= at && at < hi)
+                    && !self.ranges.iter().any(|&(lo, hi, f)| {
+                        f & (SPAWNED | SPAWN_SITE) != 0 && lo >= from && lo <= at && at < hi
+                    })
+            })
+            .map(|&(_, from)| from)
+            .collect()
     }
 
     fn add(&mut self, n: Node, flags: u8) {
@@ -1054,6 +1141,106 @@ fn lockish(t: &str) -> bool {
 
 /// The body of a closure written at `a`, by language: the code a spawn
 /// runs or a lock holds.
+/// A call, in the grammars the engine reads.
+fn is_call(kind: &str) -> bool {
+    matches!(
+        kind,
+        "call_expression"
+            | "call"
+            | "method_invocation"
+            | "invocation_expression"
+            | "function_call_expression"
+            | "member_call_expression"
+            | "scoped_call_expression"
+    )
+}
+
+/// A named function or method, whose parameters a call in its body can call.
+fn function_decl(lang: Lang, kind: &str) -> bool {
+    match lang {
+        Lang::Go => matches!(kind, "function_declaration" | "method_declaration"),
+        Lang::Java => matches!(kind, "method_declaration" | "constructor_declaration"),
+        Lang::CSharp => matches!(
+            kind,
+            "method_declaration" | "local_function_statement" | "constructor_declaration"
+        ),
+        Lang::Rust => kind == "function_item",
+        Lang::Python | Lang::Php => matches!(kind, "function_definition" | "method_declaration"),
+        Lang::Kotlin | Lang::Swift => kind == "function_declaration",
+        Lang::Scala => kind == "function_definition",
+        Lang::Ruby => matches!(kind, "method" | "singleton_method"),
+        Lang::JavaScript | Lang::TypeScript | Lang::Tsx => matches!(
+            kind,
+            "function_declaration" | "method_definition" | "generator_function_declaration"
+        ),
+        _ => false,
+    }
+}
+
+/// The names a function's parameters declare (and, where a parameter's type
+/// is written, the names in it: no call of a closure is named so).
+fn param_names(func: Node, src: &[u8]) -> Vec<String> {
+    const LISTS: &[&str] = &[
+        "parameters",
+        "formal_parameters",
+        "parameter_list",
+        "function_value_parameters",
+        "method_parameters",
+        "parameter",
+    ];
+    let mut out = Vec::new();
+    let mut stack: Vec<Node> = kids(func)
+        .into_iter()
+        .filter(|c| LISTS.contains(&c.kind_str()))
+        .chain(func.by_field("parameters"))
+        .collect();
+    while let Some(x) = stack.pop() {
+        match x.kind_str() {
+            "identifier" | "simple_identifier" | "variable_name" => out.push(text(x, src)),
+            _ => stack.extend(kids(x)),
+        }
+    }
+    out
+}
+
+/// The parameter a call calls: `f(…)`, `$f(…)`, or `f.call` / `run` /
+/// `invoke` / `apply` / `accept` / `get` on it (`block.call`, `r.run()`,
+/// `fn.apply(this)`).
+fn invoked(call: Node, src: &[u8], lang: Lang) -> Option<String> {
+    const INVOKE: &[&str] = &["call", "run", "invoke", "apply", "accept", "get"];
+    let bare =
+        |x: Node| matches!(x.kind_str(), "identifier" | "simple_identifier" | "variable_name");
+    match (lang, call.kind_str()) {
+        (Lang::Java, "method_invocation") => {
+            let obj = call.by_field("object").filter(|o| bare(*o))?;
+            let name = call.by_field("name")?;
+            INVOKE.contains(&text(name, src).as_str()).then(|| text(obj, src))
+        }
+        (Lang::Ruby, "call") => {
+            let recv = call.by_field("receiver").filter(|o| bare(*o))?;
+            let name = call.by_field("method")?;
+            INVOKE.contains(&text(name, src).as_str()).then(|| text(recv, src))
+        }
+        (Lang::Php, "member_call_expression" | "scoped_call_expression") => None,
+        _ => {
+            let callee = call.by_field("function").or_else(|| kids(call).into_iter().next())?;
+            if bare(callee) {
+                return Some(text(callee, src));
+            }
+            // a member: the object written first, the member last
+            let cs = kids(callee);
+            let (first, last) = (cs.first()?, cs.last()?);
+            let member = if last.kind_str() == "navigation_suffix" {
+                kids(*last).into_iter().last()?
+            } else {
+                *last
+            };
+            (bare(*first) && INVOKE.contains(&text(member, src).as_str()))
+                .then(|| text(*first, src))
+        }
+    }
+}
+
 /// A function written as an expression, which can run after the statements
 /// around it.
 fn lambda(lang: Lang, kind: &str) -> bool {

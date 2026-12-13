@@ -294,7 +294,8 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
 - **"Could this race?"** (every language read; JavaScript and PHP share no memory) → `graphlore_race_candidates()`:
   state written somewhere, touched from a goroutine, thread, task or web
   handler, and not always under a lock, strongest first, each site with how
-  it was reached (`via`). Leads, not findings: confirm with `go test -race`,
+  it was reached (`via`); a lock held by every caller counts (`caller_locked`).
+  Leads, not findings: confirm with `go test -race`,
   ThreadSanitizer or by reading. `graphlore_neighbors("<state>")` shows its
   `reads` / `writes` edges with their `concurrent`, `locked`, `unsafe` and
   `fresh` keys.

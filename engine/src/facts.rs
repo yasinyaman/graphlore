@@ -346,6 +346,10 @@ pub struct DefRare {
     /// a container (`*Inner`, `&mut Inner`, `map[string]Inner`): a member
     /// written through it is not stored in it.
     pub indirect: bool,
+    /// A callable that calls a closure it takes inside a lock it takes
+    /// itself (Swift `func write(_ c: …) { lock.around { c(&value) } }`,
+    /// Ruby `@m.synchronize { yield }`): a closure handed to it runs locked.
+    pub locks_closure: bool,
 }
 
 static NO_DEF_RARE: DefRare = DefRare {
@@ -366,6 +370,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     sync: None,
     guarded_by: None,
     indirect: false,
+    locks_closure: false,
     self_params: Vec::new(),
     lambda_receiver: None,
     object: None,
@@ -452,6 +457,7 @@ impl From<DefWire> for Def {
             sync: w.sync,
             guarded_by: w.guarded_by,
             indirect: w.indirect,
+            locks_closure: w.locks_closure,
             self_params: w.self_params,
             lambda_receiver: w.lambda_receiver,
             object: w.object,
@@ -527,7 +533,7 @@ impl Serialize for Def {
     fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
         use serde::ser::SerializeStruct;
         let rare = self.rare();
-        let mut m = s.serialize_struct("Def", 79)?;
+        let mut m = s.serialize_struct("Def", 80)?;
         m.serialize_field("name", &self.name)?;
         m.serialize_field("qualname", &self.qualname)?;
         m.serialize_field("kind", &self.kind)?;
@@ -607,6 +613,7 @@ impl Serialize for Def {
         m.serialize_field("sync", &rare.sync)?;
         m.serialize_field("guarded_by", &rare.guarded_by)?;
         m.serialize_field("indirect", &rare.indirect)?;
+        m.serialize_field("locks_closure", &rare.locks_closure)?;
         m.end()
     }
 }
@@ -932,6 +939,9 @@ struct DefWire {
     /// See `Def::rare().indirect`.
     #[serde(default)]
     indirect: bool,
+    /// See `Def::rare().locks_closure`.
+    #[serde(default)]
+    locks_closure: bool,
 }
 
 /// A document heading (Markdown, reStructuredText).
@@ -1834,6 +1844,11 @@ pub struct FileFacts {
     /// (`concurrency::SPAWNED`, …), in the walk's order.
     #[serde(default)]
     pub sync_ranges: Vec<(usize, usize, u8)>,
+    /// The closures handed to a call, as `(call start, call end, closure
+    /// start, closure end)`: what runs under a lock its callee takes when the
+    /// callee `locks_closure`.
+    #[serde(default)]
+    pub closure_args: Vec<(usize, usize, usize, usize)>,
     /// JS: a function passed to a call (`User.load(options, function (err,
     /// user) {…})`): the byte it starts at (what its parameters are renamed
     /// with, `user@483`), the call's path and its parameters in order.
@@ -1901,6 +1916,7 @@ impl FileFacts {
             models: Vec::new(),
             orm_tables: Vec::new(),
             sync_ranges: Vec::new(),
+            closure_args: Vec::new(),
             callbacks: Vec::new(),
             runtime_props: Vec::new(),
             request_props: Vec::new(),
@@ -1949,6 +1965,7 @@ impl FileFacts {
             models,
             orm_tables,
             sync_ranges,
+            closure_args,
             callbacks,
             runtime_props,
             request_props,
@@ -2008,6 +2025,7 @@ impl FileFacts {
         models.shrink_to_fit();
         orm_tables.shrink_to_fit();
         sync_ranges.shrink_to_fit();
+        closure_args.shrink_to_fit();
         callbacks.shrink_to_fit();
         runtime_props.shrink_to_fit();
         request_props.shrink_to_fit();

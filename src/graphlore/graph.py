@@ -685,6 +685,10 @@ _SHARED_NOTHING = frozenset({"javascript", "typescript", "tsx", "php"})
 # Where `volatile` makes a store visible to other threads (in C and C++ it
 # does not: it is no synchronization there).
 _VOLATILE_SYNCS = frozenset({"java", "csharp", "kotlin", "scala"})
+# The call relation the native engine marks `locked` when every site of it
+# holds a lock (`engine/src/resolve/mod.rs`); a function value handed on
+# (`indirect_call`) can be called anywhere.
+_LOCKED_CALL_RELATIONS = frozenset({"calls"})
 # How far calls are followed from a function that runs on another thread
 # (a spawned function, a web route's handler) to the code it runs there.
 _RACE_HOPS = 4
@@ -725,6 +729,39 @@ def _concurrent_defs(
     return out
 
 
+def _caller_locked(byid: dict[str, dict], edges: list[dict]) -> set[str]:
+    """The definitions every caller of which holds a lock: called at least
+    once from production code, and every such call `locked` (the engine's key)
+    or made by a definition that is itself held. One that serves a route, is
+    handed on as a function value or is dispatched to is never held; one
+    handed to a spawn has a call edge the engine leaves unlocked. A caller
+    outside the project is not seen: a public method may be called with no
+    lock."""
+    callers: dict[str, list[tuple[str, bool]]] = {}
+    free: set[str] = set()
+    for e in edges:
+        rel = _rel(e)
+        s, t = _edge_ends(e)
+        if rel in _LOCKED_CALL_RELATIONS:
+            n = byid.get(s)
+            if n is not None and not _in_test_code(n):
+                callers.setdefault(t, []).append((s, bool(e.get("locked"))))
+        elif rel in _CALL_RELATIONS or rel in _DISPATCH_RELATIONS or rel == "handles":
+            free.add(t)
+    held: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for t, cs in callers.items():
+            if t in held or t in free:
+                continue
+            if all(locked or s in held for s, locked in cs if s != t):
+                if any(s != t for s, _l in cs):
+                    held.add(t)
+                    changed = True
+    return held
+
+
 def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], dict[str, int]]:
     """State that code on another thread touches, written somewhere, and not
     always under a lock: candidates to read for a data race, strongest first.
@@ -744,11 +781,19 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
     local holding an object made in its function and handed nowhere yet
     (`fresh`) touches nothing shared and is not counted. A field touched by
     one definition alone counts only when that definition runs beside
-    itself (a spawned closure's site, a request handler). Test code is left
+    itself (a spawned closure's site, a request handler). A site in a
+    definition every caller of which holds a lock (`_caller_locked`) holds
+    it too, unless it is in a closure spawned there. Test code is left
     out unless the state is test code. Returns the rows and why the rest were
     left out (counts)."""
     byid = {_node_id(n): n for n in nodes}
     conc = _concurrent_defs(byid, edges)
+    held = _caller_locked(byid, edges)
+
+    def locked(u: tuple[str, str, dict]) -> bool:
+        # (a lock a caller holds does not hold in a closure spawned here)
+        return bool(u[2].get("locked")) or (u[0] in held and not u[2].get("concurrent"))
+
     touching: dict[str, list[tuple[str, str, dict]]] = {}
     for e in edges:
         rel = _rel(e)
@@ -816,9 +861,9 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
         if lang == "rust" and not any(w[2].get("unsafe") for w in writes):
             skip("rust_safe")
             continue
-        unlocked = [u for u in uses if not u[2].get("locked")]
+        unlocked = [u for u in uses if not locked(u)]
         if not unlocked:
-            skip("all_locked")
+            skip("all_locked" if all(u[2].get("locked") for u in uses) else "caller_locked")
             continue
         kind = str(state.get("kind", "")).lower()
         # A race takes two accesses at once. One definition alone is that only
@@ -830,7 +875,7 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
                             or conc.get(u[0], {}).get("ctx") == "request" for u in uses)):
             skip("one_toucher")
             continue
-        hot_writes = [u for u in hot if u[1] == "writes" and not u[2].get("locked")]
+        hot_writes = [u for u in hot if u[1] == "writes" and not locked(u)]
         files = {_node_file(byid[d]) for d, _r, _e in uses}
         score = 0
         why: list[str] = []
@@ -848,7 +893,7 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
         if len(files) > 1:
             score += 1
             why.append(f"touched from {len(files)} files")
-        if any(u[2].get("locked") for u in uses):
+        if any(locked(u) for u in uses):
             score += 1
             why.append("locked at some sites and not at others")
 
@@ -860,8 +905,10 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
                 "file": e.get("source_file") or _node_file(byid[d]),
                 "line": _node_line(byid[d]),
                 "location": e.get("source_location", ""),
-                "locked": bool(e.get("locked")),
+                "locked": locked(u),
             }
+            if locked(u) and not e.get("locked"):
+                row["caller_locked"] = True
             if e.get("concurrent"):
                 row["concurrent"] = e["concurrent"]
             elif how is not None:
@@ -872,7 +919,7 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
             return row
 
         ordered = sorted(uses, key=lambda u: (
-            not concurrent(u), u[1] != "writes", bool(u[2].get("locked")), u[0]))
+            not concurrent(u), u[1] != "writes", locked(u), u[0]))
         rows.append({
             "state": sid, "kind": kind, "language": lang,
             "file": _node_file(state), "line": _node_line(state),

@@ -102,6 +102,15 @@ All notable changes to this project are documented here. The format is based on
   `cpp/declaration-with-a-function-argument-is-a-variable`).
 
 ### Changed
+- **A lock held by the caller, or by the function a closure is handed to**
+  (native engine 0.5.87). A `calls` edge is `locked` when every site holds
+  a lock (never a function handed to a spawn), and `graphlore_race_candidates`
+  counts a definition every caller of which holds one as locked
+  (`caller_locked` in `left_out` and on a site). A function that calls a
+  closure it takes inside its own lock (`func write(_ c:) { lock.around {
+  c(&value) } }`, `@mutex.synchronize { yield }`) makes the accesses in a
+  closure handed to it `locked`. Alamofire's candidates go from 19 to 8,
+  puma's from 55 to 51; no edge changes.
 - **`fresh` writes in Python, Kotlin, Scala, Swift, JavaScript / TypeScript
   and PHP** (native engine 0.5.87), read from the syntax: `new T(…)`, a
   literal, and in Python, Kotlin and Swift a call `T(…)` of a class of the

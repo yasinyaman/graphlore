@@ -425,3 +425,39 @@ fn a_changed_default_feature_list_reads_the_crate_again() {
     assert_eq!(picked(&updated), ["L2-L4"]);
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_callee_that_stops_locking_its_closure_resolves_its_callers_again() {
+    // `locks_closure` is a fact of the callee's file that the caller's
+    // edges read: a lock dropped from `locked` (a body edit) changes them
+    let root = std::env::temp_dir().join(format!("graphlore-incr-locks-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let locked = "package a\n\nimport \"sync\"\n\ntype Pool struct {\n\tmu sync.Mutex\n\tn  int\n}\n\n\
+                  func (p *Pool) locked(f func()) {\n\tp.mu.Lock()\n\tdefer p.mu.Unlock()\n\tf()\n}\n";
+    write_files(
+        &root,
+        &[
+            ("a/pool.go", locked),
+            (
+                "a/use.go",
+                "package a\n\nfunc (p *Pool) Add() {\n\tp.locked(func() {\n\t\tp.n++\n\t})\n}\n",
+            ),
+        ],
+    );
+    age(&root);
+    let (first, _) = build_graph(&opts(&root, false)).unwrap();
+    let held = |g: &Value| {
+        g["links"].as_array().unwrap().iter().any(|e| {
+            e["relation"] == "writes"
+                && e["source"].as_str().unwrap().ends_with("add")
+                && e.get("locked") == Some(&Value::Bool(true))
+        })
+    };
+    assert!(held(&first));
+    fs::write(root.join("a/pool.go"), locked.replace("\tp.mu.Lock()\n\tdefer p.mu.Unlock()\n", ""))
+        .unwrap();
+    let (updated, _report, full) = update_and_full(&root);
+    assert_eq!(updated, full);
+    assert!(!held(&updated));
+    fs::remove_dir_all(&root).unwrap();
+}

@@ -4007,11 +4007,11 @@ def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str
     somewhere and not always under a lock: ``why``, ``score`` / ``strength`` and
     ``sites``, each definition touching it with ``access``, ``concurrent``
     (goroutine / thread / task / request; ``via`` when reached through calls),
-    ``locked`` and ``unsafe``. State declared with a mutex, atomic, channel,
-    concurrent collection, once, thread-local or actor, or ``@GuardedBy``, a
-    coroutine's (asyncio), and JavaScript / PHP state (no shared memory) are
-    counted in ``left_out``. Needs engine schema 8 or later. Leads to check,
-    not findings.
+    ``locked`` (also when every caller holds a lock) and ``unsafe``. State
+    declared with a mutex, atomic, channel, concurrent collection, once,
+    thread-local or actor, or ``@GuardedBy``, a coroutine's (asyncio), and
+    JavaScript / PHP state (no shared memory) are counted in ``left_out``.
+    Needs engine schema 8 or later. Leads to check, not findings.
 
     Args:
         limit: Rows listed, strongest first; ``total`` is how many there are.

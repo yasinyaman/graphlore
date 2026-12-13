@@ -14823,12 +14823,17 @@ def _race_graph(schema=8):
         state("ticks", "ticks", "python", "a.py"),
         state("flag", "flag", "java", "A.java", kind="property"),
         state("port", "port", "go", "b.go", kind="property"),
+        state("spawned", "spawned", "go", "a.go"), state("deep", "deep", "go", "a.go"),
+        state("size", "size", "go", "a.go"), state("queue", "queue", "go", "a.go"),
         fn("run", "run()", "go", "a.go"), fn("worker", "worker()", "go", "a.go"),
         fn("helper", "helper()", "go", "a.go"), fn("handler", "handler()", "go", "b.go"),
         fn("other", "other()", "go", "b.go"), fn("jrun", ".run()", "java", "A.java"),
         fn("rrun", "rrun()", "rust", "lib.rs"), fn("tst", "TestX()", "go", "a_test.go"),
         fn("pyrun", "pyrun()", "php", "a.php"), fn("jcb", ".onResponse()", "java", "A.java"),
         fn("amain", "amain()", "python", "a.py"), fn("atick", "atick()", "python", "a.py"),
+        fn("add", "add()", "go", "a.go"), fn("grow", "grow()", "go", "a.go"),
+        fn("deeper", "deeper()", "go", "a.go"), fn("shrink", "shrink()", "go", "a.go"),
+        fn("drain", "drain()", "go", "a.go"),
         {"id": "route_get", "label": "GET /x", "type": "route", "source_file": "b.go",
          "source_location": "L2"},
     ]
@@ -14861,6 +14866,17 @@ def _race_graph(schema=8):
         e("jcb", "flag", "reads", "read"),
         # written only through a fresh local (`h := new(Host); h.port = 1`)
         e("worker", "port", "writes", fresh=True), e("other", "port", "reads", "read"),
+        # every caller holds the lock (`p.mu.Lock(); p.grow()`), two calls deep
+        # too; one unlocked caller keeps the candidate
+        e("worker", "add", "calls", "call"), e("add", "grow", "calls", "call", locked=True),
+        e("grow", "deeper", "calls", "call"), e("grow", "spawned", "writes", "augmented"),
+        e("deeper", "deep", "writes", "augmented"),
+        e("add", "shrink", "calls", "call", locked=True), e("other", "shrink", "calls", "call"),
+        e("shrink", "size", "writes", "augmented"),
+        # called in a spawned closure under a lock taken there: `spawns`
+        # beside a locked call, and the callee holds the lock
+        e("run", "drain", "spawns", "goroutine"), e("run", "drain", "calls", "call", locked=True),
+        e("drain", "queue", "writes", "augmented"),
     ]
     return {"graph": {"engine": "graphlore", "schema_version": schema},
             "nodes": nodes, "edges": edges}
@@ -14871,7 +14887,7 @@ def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     got = json.loads(server.graphlore_race_candidates(as_json=True))
     by = {c["state"]: c for c in got["candidates"]}
-    assert set(by) == {"hits", "cache", "count"}
+    assert set(by) == {"hits", "cache", "count", "size"}
     hits = by["hits"]
     assert hits["strength"] == "strong" and hits["concurrent_sites"] == 1
     helper = next(s for s in hits["sites"] if s["node"] == "helper()")
@@ -14883,12 +14899,14 @@ def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
     assert by["cache"]["sites"][0]["concurrent"] == "request"
     # a lock is synchronization, not data; a write from test code does not count
     assert "in_test" not in by
-    assert got["left_out"] == {"all_locked": 1, "cooperative": 1, "fresh_writes": 1,
-                               "guarded_by": 1, "one_toucher": 1, "rust_safe": 1,
-                               "shared_nothing": 1, "sync:mutex": 1, "volatile_stores": 1}
-    assert got["total"] == 3 and got["truncated"] is False
+    assert got["left_out"] == {"all_locked": 1, "caller_locked": 3, "cooperative": 1,
+                               "fresh_writes": 1, "guarded_by": 1, "one_toucher": 1,
+                               "rust_safe": 1, "shared_nothing": 1, "sync:mutex": 1,
+                               "volatile_stores": 1}
+    assert got["total"] == 4 and got["truncated"] is False
+    assert not by["size"]["sites"][0]["locked"]
     text = server.graphlore_race_candidates()
-    assert "3 data-race candidate(s)" in text and "goroutine via worker()" in text
+    assert "4 data-race candidate(s)" in text and "goroutine via worker()" in text
     assert "not races found" in text
 
 

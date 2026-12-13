@@ -11018,6 +11018,18 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     // what runs on another thread, under a lock or in unsafe code, and the
     // synchronization each state's declaration writes
     if reads_sync {
+        // (a callable whose closure parameter runs under its own lock)
+        for from in conc.closure_lockers() {
+            if let Some(d) = facts
+                .defs
+                .iter_mut()
+                .filter(|d| d.kind.is_callable() && d.start_byte <= from && from < d.end_byte)
+                .max_by_key(|d| d.start_byte)
+            {
+                d.rare_mut().locks_closure = true;
+            }
+        }
+        facts.closure_args = conc.closure_args;
         facts.sync_ranges = conc.ranges;
         for d in facts.defs.iter_mut().filter(|d| d.kind.is_state()) {
             let Some(node) = root.descendant_for_byte_range(d.start_byte, d.end_byte) else {
@@ -16592,6 +16604,7 @@ fn add_extras(
             end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
             rare: DefRare {
                 indirect: *state && written_indirect(*node),
+                locks_closure: false,
                 owner_targs: Vec::new(),
                 owner,
                 object: None,

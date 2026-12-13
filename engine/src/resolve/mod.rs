@@ -17480,6 +17480,10 @@ fn resolve_file(
     p.trace.file(f);
     let st = &mut out.stats;
     let mut instance_operator_at: Option<usize> = None;
+    // the closures a callee runs under its own lock, and each state and
+    // call edge's byte, which they may hold (`concurrency::held_at`)
+    let mut held: Vec<(usize, usize)> = Vec::new();
+    let mut sites: Vec<(usize, usize)> = Vec::new();
     for (ri, r) in facts.refs.iter().enumerate() {
         let src = p.source_of(f, r);
         // a data model's table, read or written through the ORM
@@ -18382,6 +18386,7 @@ fn resolve_file(
         };
         // a callable of the project's the use names (what a spawn runs)
         let mut runs_callable = false;
+        let mut called: Option<DefRef> = None;
         let (target, relation, conf) = match found {
             Some((Target::Def(t), conf)) => {
                 // `throw ParserError.noValue("x")`: a case built with
@@ -18743,6 +18748,7 @@ fn resolve_file(
                 let conf =
                     if r.context == "mutate" { conf.max(Confidence::Inferred) } else { conf };
                 runs_callable = tk.is_callable();
+                called = Some(t);
                 (id.to_string(), rel, conf)
             }
             Some((Target::Ext(e, rest), conf)) => match r.kind {
@@ -18900,17 +18906,42 @@ fn resolve_file(
         }
         // where a state's site runs: on another thread, under a lock, in
         // unsafe code (`concurrency`)
-        let sync = if matches!(relation, "reads" | "writes") && !facts.sync_ranges.is_empty() {
-            let f = crate::concurrency::flags_at(&facts.sync_ranges, r.byte);
-            // (`fresh` says what a write touches; reads keep the other flags)
-            if relation == "writes" {
-                f
+        let sync =
+            if matches!(relation, "reads" | "writes" | "calls") && !facts.sync_ranges.is_empty() {
+                let f = crate::concurrency::flags_at(&facts.sync_ranges, r.byte);
+                // (`fresh` says what a write touches; reads keep the other flags;
+                // a call says only whether it holds a lock, which its callee's
+                // accesses then hold)
+                match relation {
+                    "writes" => f,
+                    "reads" => f & !crate::concurrency::FRESH,
+                    _ if crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte) => 0,
+                    _ => f & crate::concurrency::LOCKED,
+                }
             } else {
-                f & !crate::concurrency::FRESH
-            }
-        } else {
-            0
-        };
+                0
+            };
+        if matches!(relation, "reads" | "writes" | "calls")
+            && !crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte)
+        {
+            sites.push((out.edges.len(), r.byte));
+        }
+        // a closure handed to a callee that runs it under its own lock
+        if relation == "calls" && called.is_some_and(|t| p.def(t).rare().locks_closure) {
+            let at = facts
+                .closure_args
+                .iter()
+                .filter(|c| c.0 <= r.byte && r.byte < c.2)
+                .map(|c| c.0)
+                .max();
+            held.extend(
+                facts
+                    .closure_args
+                    .iter()
+                    .filter(|c| Some(c.0) == at && c.2 > r.byte)
+                    .map(|c| (c.2, c.3)),
+            );
+        }
         // a function handed to a spawn, or called in a spawned closure,
         // runs elsewhere: `spawns`, beside the call
         if runs_callable && matches!(relation, "calls" | "indirect_call") {
@@ -18950,6 +18981,13 @@ fn resolve_file(
             runs: None,
             sync,
         });
+    }
+    if !held.is_empty() {
+        for (i, byte) in sites {
+            if crate::concurrency::held_at(&facts.sync_ranges, &held, byte) {
+                out.edges[i].sync |= crate::concurrency::LOCKED;
+            }
+        }
     }
     out.frame = trace::Flat::of(&p.trace.close_file());
     if verify && reuse_ok[f] {

@@ -1094,6 +1094,14 @@ apscheduler's `with self._lock:` and `tg.start_soon(…)`, amphp's
 is a computed property whose setter writes through `Protected`'s lock: the
 engine reads the property, not the store behind it.
 
+A lock taken somewhere other than the site counts too ([section
+70](engine-rules.md#s70)): a call made under a lock is `locked`, and what a
+function only ever called so touches holds it (`caller_locked`); a function
+that runs a closure it takes under its own lock (`Protected.write { … }`,
+puma's `with_mutex`, Ruby's `@m.synchronize { yield }`) makes what the
+closure touches `locked`. The race candidates go from 19 to 8 on Alamofire
+and from 55 to 51 on puma; on the others they do not change.
+
 A write through a local that holds a new object is `fresh` in these
 languages too ([section 69](engine-rules.md#s69)): `new T(…)` in JavaScript,
 PHP and Scala, a literal, and in Python, Kotlin and Swift a call `T(…)` of a

@@ -734,3 +734,115 @@ fn a_local_held_by_a_closure_is_not_fresh() {
     assert!(fresh(&g, "later()", "A"));
     assert!(!fresh(&g, "later()", "B"));
 }
+
+#[track_caller]
+fn locked(g: &Value, source: &str, relation: &str, target: &str) -> bool {
+    keys(g, source, relation, target).1
+}
+
+#[test]
+fn a_call_under_a_lock_is_locked() {
+    // A `calls` edge is `locked` when every site holds a lock, so what the
+    // callee touches holds it too (`graphlore_race_candidates`: `caller_locked`)
+    let g = build(
+        "call-locked-go",
+        &[(
+            "a.go",
+            "package a\n\nimport \"sync\"\n\ntype Pool struct {\n\tmu sync.Mutex\n\tn  int\n}\n\n\
+             func (p *Pool) grow() {\n\tp.n++\n}\n\n\
+             func (p *Pool) Add() {\n\tp.mu.Lock()\n\tp.grow()\n\tp.mu.Unlock()\n}\n\n\
+             func (p *Pool) Free() {\n\tp.grow()\n}\n\n\
+             func (p *Pool) shrink() {\n\tp.n--\n}\n\n\
+             func (p *Pool) Start() {\n\tp.mu.Lock()\n\tgo p.shrink()\n\tp.mu.Unlock()\n}\n",
+        )],
+    );
+    assert!(locked(&g, "Add()", "calls", "grow()"));
+    assert!(!locked(&g, "Free()", "calls", "grow()"));
+    // (the goroutine a function is handed to holds no lock taken around it)
+    assert!(!locked(&g, "Start()", "calls", "shrink()"));
+
+    let g = build(
+        "call-locked-ruby",
+        &[(
+            "a.rb",
+            "class Pool\n  def initialize\n    @mutex = Mutex.new\n    @spawned = 0\n  end\n\n\
+             \x20 def add\n    @mutex.synchronize do\n      spawn_thread\n    end\n  end\n\n\
+             \x20 def spawn_thread\n    @spawned += 1\n  end\n  private :spawn_thread\nend\n",
+        )],
+    );
+    assert!(locked(&g, "add()", "calls", "spawn_thread()"));
+
+    let g = build(
+        "call-locked-java",
+        &[(
+            "A.java",
+            "class Pool {\n    private int n;\n\n    private void grow() {\n        n++;\n    }\n\n\
+             \x20   synchronized void add() {\n        grow();\n    }\n\n\
+             \x20   void free() {\n        grow();\n    }\n}\n",
+        )],
+    );
+    assert!(locked(&g, "add()", "calls", "grow()"));
+    assert!(!locked(&g, "free()", "calls", "grow()"));
+}
+
+#[test]
+fn a_closure_run_under_the_callees_lock() {
+    // A function that calls a closure it takes inside a lock it takes itself
+    // (`locks_closure`): what a closure handed to it touches holds the lock
+    let g = build(
+        "closure-locked-swift",
+        &[(
+            "A.swift",
+            "import Foundation\n\n\
+             final class Protected<T> {\n    private let lock = NSLock()\n    private var value: T\n\n\
+             \x20   init(_ value: T) {\n        self.value = value\n    }\n\n\
+             \x20   func write<U>(_ closure: (inout T) -> U) -> U {\n        lock.lock()\n        defer { lock.unlock() }\n        return closure(&value)\n    }\n\n\
+             \x20   func peek<U>(_ closure: (T) -> U) -> U {\n        return closure(value)\n    }\n}\n\n\
+             final class Request {\n    let state: Protected<Int> = Protected(0)\n    var label = \"\"\n    var other = \"\"\n    var seen = \"\"\n\n\
+             \x20   func finish() {\n        state.write { _ in\n            self.label = \"done\"\n        }\n        other = \"x\"\n    }\n\n\
+             \x20   func look() {\n        state.peek { _ in\n            self.seen = \"y\"\n        }\n    }\n}\n",
+        )],
+    );
+    assert!(locked(&g, "finish()", "writes", "label"));
+    assert!(!locked(&g, "finish()", "writes", "other"));
+    assert!(!locked(&g, "look()", "writes", "seen"));
+
+    let g = build(
+        "closure-locked-ruby",
+        &[(
+            "a.rb",
+            "class Pool\n  def initialize\n    @mutex = Mutex.new\n    @todo = []\n    @waiting = 0\n  end\n\n\
+             \x20 def with_lock\n    @mutex.synchronize { yield }\n  end\n\n\
+             \x20 def push(x)\n    with_lock do\n      @waiting += 1\n    end\n  end\nend\n",
+        )],
+    );
+    assert!(locked(&g, "push()", "writes", "@waiting"));
+
+    let g = build(
+        "closure-locked-python",
+        &[(
+            "a.py",
+            "import threading\n\n\nclass Pool:\n    def __init__(self):\n        self._lock = threading.Lock()\n        self.n = 0\n        self.m = 0\n\n\
+             \x20   def guarded(self, fn):\n        with self._lock:\n            return fn()\n\n\
+             \x20   def plain(self, fn):\n        return fn()\n\n\
+             \x20   def add(self):\n        self.guarded(lambda: self._bump())\n        self.plain(lambda: self._other())\n\n\
+             \x20   def _bump(self):\n        self.n += 1\n\n\
+             \x20   def _other(self):\n        self.m += 1\n",
+        )],
+    );
+    assert!(locked(&g, "add()", "calls", "_bump()"));
+    assert!(!locked(&g, "add()", "calls", "_other()"));
+
+    let g = build(
+        "closure-locked-go",
+        &[(
+            "a.go",
+            "package a\n\nimport \"sync\"\n\ntype Pool struct {\n\tmu sync.Mutex\n\tn  int\n\tm  int\n}\n\n\
+             func (p *Pool) locked(f func()) {\n\tp.mu.Lock()\n\tdefer p.mu.Unlock()\n\tf()\n}\n\n\
+             func (p *Pool) Add() {\n\tp.locked(func() {\n\t\tp.n++\n\t})\n}\n\n\
+             func (p *Pool) Other() {\n\tp.m++\n}\n",
+        )],
+    );
+    assert!(locked(&g, "Add()", "writes", "n"));
+    assert!(!locked(&g, "Other()", "writes", "m"));
+}
