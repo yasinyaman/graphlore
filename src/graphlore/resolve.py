@@ -2,13 +2,15 @@
 
 The native engine resolves calls and imports from the source itself; what this
 module adds is a compiler's answer (``scip.py``): edges confirmed, added or
-contradicted by an index, at read time and never written back to graph.json.
+contradicted by an index, and the edges an enabled plugin adds (``plugin.py``),
+at read time and never written back to graph.json.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
+from . import plugin as plugin_mod
 from .graph import (
     _CALL_RELATIONS,
     _CONTAINMENT_RELATIONS,
@@ -16,6 +18,7 @@ from .graph import (
     _NON_DEPENDENCY_RELATIONS,
     _bare_name,
     _edge_ends,
+    _edge_rel,
     _is_file_hub_node,
     _node_file,
     _node_id,
@@ -42,15 +45,37 @@ class Resolved:
     edges: list[dict]
     # what a SCIP index said of the edges (``_precise``): None when none was read
     precision: dict[str, Any] | None = None
+    # what each enabled plugin's edge providers gave (``_plugin_edges``): None
+    # when no plugin gives edges
+    plugins: dict[str, Any] | None = None
 
     def payload(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         if self.precision is not None:
             out["precision"] = self.precision
+        if self.plugins is not None:
+            out["plugin_edges"] = self.plugins
         return out
 
     def note(self) -> str:
-        """One line naming what the index said; "" when none was read."""
+        """One line naming what the index and the plugins said; "" when neither
+        did."""
+        return " ".join(t for t in (self._scip_note(), self._plugin_note()) if t)
+
+    def _plugin_note(self) -> str:
+        if not self.plugins:
+            return ""
+        bits = []
+        for name, p in self.plugins.items():
+            if p.get("error"):
+                bits.append(f"{name}: failed ({p['error']})")
+            else:
+                bits.append(f"{name}: {p['added']} edge(s) added"
+                            + (f", {p['dropped']} dropped" if p["dropped"] else ""))
+        return ("Edges from plugins (resolved_by plugin:<name>, not in graph.json): "
+                + "; ".join(bits) + ".")
+
+    def _scip_note(self) -> str:
         p = self.precision
         if p is None:
             return ""
@@ -68,8 +93,81 @@ class Resolved:
 
 def _resolved(nodes: list[dict], edges: list[dict]) -> Resolved:
     """``edges`` checked against a SCIP index when the project has one
-    (``_precise``). Cached on the identity of the lists and of the index."""
-    return _precise(nodes, Resolved(edges))
+    (``_precise``), then with the edges enabled plugins add (``_plugin_edges``).
+    Cached on the identity of the lists and of the index."""
+    return _plugin_edges(nodes, _precise(nodes, Resolved(edges)))
+
+
+# --- what plugins add -----------------------------------------------------------------
+
+# (id(nodes), id(base edges), plugin generation) -> (nodes, edges, Resolved)
+_PLUGIN_CACHE: dict[tuple[int, int, int], tuple[list[dict], list[dict], Resolved]] = {}
+_PLUGIN_CACHE_MAX = 4
+# what a plugin's edge may carry besides its ends and relation
+_PLUGIN_EDGE_KEYS = ("confidence", "source_file", "source_location", "context", "weight")
+
+
+def _plugin_edges(nodes: list[dict], base: Resolved) -> Resolved:
+    """``base`` with the edges each enabled plugin's providers give
+    (``api.edges``), never written back.
+
+    A provider is called with the nodes and ``base.edges``. An edge whose ends
+    are not both nodes, whose relation is no string, or that ``base`` (or an
+    earlier provider) already has as ``(source, target, relation)`` is dropped
+    and counted; the rest carry ``resolved_by: "plugin:<name>"`` and a
+    ``confidence`` (``INFERRED`` unless the plugin says ``EXTRACTED`` or
+    ``AMBIGUOUS``). A provider that raises adds nothing and its error is
+    reported. With no provider ``base`` comes back as it is, so identity-keyed
+    caches keep hitting."""
+    providers = plugin_mod.edge_providers()
+    if not providers:
+        return base
+    ident = (id(nodes), id(base.edges), plugin_mod.GENERATION)
+    hit = _PLUGIN_CACHE.get(ident)
+    if hit is not None and hit[0] is nodes and hit[1] is base.edges:
+        return hit[2]
+    ids = {str(_node_id(n)) for n in nodes}
+    have = {(*_edge_ends(e), _edge_rel(e)) for e in base.edges}
+    added: list[dict] = []
+    stats: dict[str, Any] = {}
+    for prov in providers:
+        st = stats.setdefault(prov.plugin, {"added": 0, "dropped": 0})
+        mine: list[dict] = []
+        mine_keys: set[tuple[str, str, str]] = set()
+        dropped = 0
+        try:
+            for e in plugin_mod.iterate(prov.fn(nodes, base.edges)):
+                if not isinstance(e, dict):
+                    dropped += 1
+                    continue
+                s, t, rel = e.get("source"), e.get("target"), e.get("relation")
+                if not (isinstance(rel, str) and rel.strip()) or str(s) not in ids \
+                        or str(t) not in ids:
+                    dropped += 1
+                    continue
+                key = (str(s), str(t), rel)
+                if key in have or key in mine_keys:
+                    dropped += 1
+                    continue
+                mine_keys.add(key)
+                edge = {"source": str(s), "target": str(t), "relation": rel}
+                edge.update({k: e[k] for k in _PLUGIN_EDGE_KEYS if k in e})
+                if edge.get("confidence") not in plugin_mod.CONFIDENCES:
+                    edge["confidence"] = "INFERRED"
+                edge["resolved_by"] = f"plugin:{prov.plugin}"
+                mine.append(edge)
+        except Exception as exc:  # noqa: BLE001 - a plugin's failure must not fail the tool
+            st["error"] = f"{type(exc).__name__}: {str(exc).strip()[:200]}"
+            continue
+        have |= mine_keys
+        added += mine
+        st["added"] += len(mine)
+        st["dropped"] += dropped
+    result = Resolved(base.edges + added if added else base.edges, base.precision, stats)
+    if ident not in _PLUGIN_CACHE and len(_PLUGIN_CACHE) >= _PLUGIN_CACHE_MAX:
+        _PLUGIN_CACHE.pop(next(iter(_PLUGIN_CACHE)), None)  # FIFO
+    _PLUGIN_CACHE[ident] = (nodes, base.edges, result)
+    return result
 
 
 # --- a compiler's answer: a SCIP index ------------------------------------------------

@@ -24,9 +24,39 @@ A [SCIP](https://github.com/sourcegraph/scip) index records, for every name in
 a repository, the symbol a compiler-grade indexer binds it to: `scip-python`,
 `scip-typescript`, `scip-java`, `rust-analyzer scip`, `scip-go`, `scip-clang`,
 `scip-dotnet` and others make one. When the project has one, graphlore checks
-its graph against it at read time. Nothing is installed or run for it: the
-index is a local file, read with graphlore's own decoder (no `protobuf`
-package), and nothing reaches the network.
+its graph against it at read time. The server installs and runs nothing for
+it: the index is a local file, read with graphlore's own decoder (no
+`protobuf` package), and nothing reaches the network.
+
+`graphlore scip` (a command, not a tool: an agent cannot start an indexer)
+names the indexer of each build unit it finds in the project, with the exact
+command and whether the indexer is on `PATH`; `--run` runs the ones that are
+and writes each index to `graphlore-out/scip/<unit>.scip`, where the server
+reads it with no setting:
+
+```bash
+graphlore scip                   # python, typescript-web, go-worker, java, csharp, ...: indexer, command, index
+graphlore scip --run             # run the installed ones
+graphlore scip --run --lang java,csharp
+```
+
+It finds a unit by its build file: the project root for Python; each topmost
+`tsconfig.json` (else `package.json`, with `--infer-tsconfig`); each `go.mod`
+(scip-go indexes one module); the topmost `Cargo.toml`; the topmost
+`pom.xml`, `build.gradle(.kts)` or `build.sbt` (scip-java; Maven with
+`-- test-compile -DskipTests`); the topmost `.sln`/`.slnx`, else each `.csproj`
+(scip-dotnet); a `compile_commands.json` at the root or in `build/`
+(scip-clang). What has no indexer it can run is said, with the reason:
+Kotlin (semanticdb-kotlinc driven through the compiler, below), PHP
+(`vendor/bin/scip-php` from the project's own Composer), Ruby and Swift.
+
+Indexers run the project's build (`dotnet restore`, Maven, Gradle, `npm`
+resolution), which runs the project's own code and fetches its dependencies:
+`--run` is for a checkout you trust, it refuses under `GRAPHLORE_OFFLINE=1`,
+and each indexer is stopped after `GRAPHLORE_SCIP_TIMEOUT` seconds (default
+1800). An index is written to a temporary file first: one that fails leaves
+the previous index in place. Exit codes: 0 done, 1 an indexer failed, 2 nothing
+to run or offline. The commands below are what it runs, for a unit by hand:
 
 ```bash
 npx @sourcegraph/scip-python index . --project-name myproject   # writes index.scip
@@ -50,7 +80,8 @@ The replies say so: `resolved_edges.precision` holds the index files, the
 indexer, and how many edges were confirmed, added and contradicted, and a row
 carries `scip` where the index said something of its edge. graph.json is never
 modified. `GRAPHLORE_SCIP` chooses the files: `auto` (the default) reads
-`index.scip` at the project root or in the output directory, `off` none, or a
+`index.scip` at the project root or in the output directory and every
+`graphlore-out/scip/*.scip` (`graphlore scip --run`'s), `off` none, or a
 comma-separated list of paths inside the project. An index made in another
 directory (a CI container's `/src`) is read by the project's own paths.
 
@@ -136,9 +167,10 @@ dotnet tool install --global scip-dotnet
 scip-dotnet index --output index.scip                        # at the solution's directory (it runs dotnet restore)
 ```
 
-scip-go indexes one module: in a repository of several, run it in each
-module's directory and list the files, `GRAPHLORE_SCIP=index.scip,grpc/index.scip,…`
-(each index is read by its own root). scip-dotnet loads the projects the
+scip-go indexes one module: in a repository of several, `graphlore scip --run`
+runs it in each module's directory; by hand, run it there and list the files,
+`GRAPHLORE_SCIP=index.scip,grpc/index.scip,…` (each index is read by its own
+root). scip-dotnet loads the projects the
 solution names and needs the SDK they target: a project it cannot load (a
 `net48` target on Linux, a package of a newer runtime, a package with a
 security advisory where warnings are errors: `NuGetAudit=false`) is left out
@@ -524,15 +556,54 @@ something else since (the engine run from a hook, another commit) is read
 against its commit alone, as before, and a file that was already dirty when
 the graph was built then reads as changed. More than 2,000 pending files are
 not recorded. Without a recorded build commit or git, `build_drift.known` is
-false and says why. To stop thinking about it, regenerate on every commit with a git **post-commit
-hook** — the recommended first-class auto-update flow:
+false and says why. To stop thinking about it, let **git hooks** rebuild the graph:
 
-```sh
-# .git/hooks/post-commit   (then: chmod +x .git/hooks/post-commit)
-#!/bin/sh
-# incremental (only changed files are parsed), backgrounded so the commit returns immediately
-python -m graphlore_engine build . --incremental --commit "$(git rev-parse HEAD)" >/dev/null 2>&1 &
+```bash
+graphlore git-hooks install
 ```
+
+It writes a marked block into the repository's `post-commit`, `post-checkout`,
+`post-merge` and `post-rewrite` hooks, after whatever they already hold, and
+each block starts `graphlore build --update` in the background with the
+interpreter that installed it, so a commit returns at once. A branch switch
+rebuilds, a file checkout does not; a rebase rebuilds once when it ends, not
+per replayed commit; an amend rebuilds through `post-commit`. A linked worktree
+shares the hooks of its checkout and does not rebuild that checkout's graph.
+One build runs at a time (a lock in `graphlore-out/`), and a commit made during
+a build is built after it; the last build's output is in
+`graphlore-out/hook-build.log`. The build is `graphlore_build`'s, so it records
+the working tree it read and freshness reads it as the tool's own.
+`GRAPHLORE_SKIP_HOOK=1` skips the hooks for one command, `graphlore git-hooks
+status` says what is installed (and whether the interpreter is still there: a
+`uvx` environment can go, then install again), and `graphlore git-hooks
+uninstall` takes the blocks out and leaves the rest of each file as it was. In a
+workspace every repository gets the hooks and each rebuilds the workspace.
+Where `core.hooksPath` points outside the repository (hooks shared with other
+repositories) nothing is written, and the command says so.
+
+**Committing the graph.** A graph is built from the source in seconds and the
+same tree always gives the same graph.json, so the usual answer is to ignore
+`graphlore-out/` and let each clone build its own. A team that commits it
+anyway (to read it in CI without building, or in a viewer) meets a conflict in
+graph.json whenever two branches both rebuilt. Joining the two sides would
+give a graph no build writes, so graphlore's merge driver keeps this side and
+lets the hook build the merged tree's own:
+
+```bash
+graphlore git-hooks install --merge-driver
+```
+
+It installs the hooks above, registers `graphlore merge-driver` in the
+repository's `.git/config` (`merge.graphlore`; git keeps it per clone, so each
+clone runs the command once) and adds a marked block to `.gitattributes`
+naming `graphlore-out/graph.json` and `graph.html` (`merge=graphlore`), which
+is a tracked file to commit. A merge then never stops on the graph: it keeps
+this side and `post-merge` rebuilds. A merge that stops on another file runs
+no `post-merge`; the commit that ends it rebuilds through `post-commit`.
+`graphlore git-hooks status` says whether the clone has registered what
+`.gitattributes` names, and `uninstall` takes out the driver and the block
+with the hooks. A workspace's graph is in no repository, so the option is
+refused there.
 
 The native update drops the nodes of deleted files itself. For a graph that
 was not updated since files went (a deleted or renamed file whose nodes are
@@ -692,7 +763,18 @@ The tools use it in four places:
 - `graphlore_impact` leaves them out by default, so a blast radius stays a
   call and import graph, and counts what it passed by in
   `state_nodes_skipped`; `shared_state=True` follows them from a writer through
-  what it writes to its readers.
+  what it writes to its readers. `relations="dataflow"` walks only that: what
+  a definition writes, the code that reads it, what that code writes, and on
+  (`direction="dependencies"` the other way: where what it reads came from),
+  with no caller, other writer or containment in between. Each row says how
+  the state is touched (`access`) and, on a native graph, whether it happens
+  on another thread, under a lock, in unsafe code or through a fresh object.
+  It is a walk by field and variable: two objects of one type share a field's
+  node, and a value handed on through parameters or return values is not
+  followed. A field or variable that more than 50 definitions read (toward
+  the writers: write), such as C's `ngx_str_t.len` or a logger, is listed
+  but not walked past, since one hop more would be most of the project; the
+  reply names each in `not_walked_past`, and the walk started from it goes on.
 - `graphlore_surprises` lists, beside the edges, the state written in one file
   and read or written in another (`shared_state`), strongest first. Each row's
   `pairs` say, per writer and other definition touching the state, whether a
@@ -789,6 +871,18 @@ measurements. A rebuild starts from the previous graph's communities:
 a one-file change leaves almost every node where it was, the ids stay, and so
 do the names saved for them, which are dropped only when their community
 changed beyond recognition (the build says how many).
+
+`GRAPHLORE_COMMUNITY_RESOLUTION` sets how fine they are: Leiden's resolution,
+from `0.1` to `10`, `1` by default. Above 1 the communities are more and
+smaller, below 1 fewer and larger. The value is the graph's own: the build
+writes it in the graph's header (`graph.communities.resolution`), and a build
+or `cluster_only=True` given none keeps the previous graph's, so an update
+started by a git hook writes what a full build does. Set `1` to go back. A
+new resolution regroups the nodes, so most saved names are dropped with their
+community; the build says how many. To leave a utility module that everything
+calls out of the god-node ranking, which Graphify's `--exclude-hubs` does by a
+degree percentile, give `graphlore_god_nodes` a `scope` of `!its/path`, or rank
+by `pagerank` or `betweenness`, which do not reward being called by everything.
 
 ## Naming communities without an API key
 

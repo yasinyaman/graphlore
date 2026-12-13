@@ -665,9 +665,17 @@ pub fn kind_of(kind: &str) -> DefKind {
 }
 
 /// Split a possibly qualified name into (owner, bare name): `Session.Get`,
-/// `Foo::Bar`, `Shop\Stack`.
+/// `Foo::Bar`, `Shop\Stack`, Lua's `M:method`.
 fn split_qualified(name: &str) -> (Option<String>, String) {
-    let normalized = name.replace("::", ".").replace('\\', ".");
+    // (an Objective-C selector's colons are its own: `foo::` is one name)
+    if crate::parse::current() == Some(crate::lang::Lang::ObjC) {
+        return (None, name.to_string());
+    }
+    let mut normalized = name.replace("::", ".").replace('\\', ".");
+    if crate::parse::current() == Some(crate::lang::Lang::Lua) {
+        // `function M:method()` is `M.method` with an implicit `self`
+        normalized = normalized.replace(':', ".");
+    }
     let trimmed = normalized.trim_matches('.');
     match trimmed.rsplit_once('.') {
         Some((owner, bare)) if !owner.is_empty() && !bare.is_empty() => {
@@ -714,8 +722,9 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
     let mut defs: Vec<Def> = Vec::new();
     let mut stack: Vec<Item> = Vec::new();
     push_children(&mut stack, root, "", None, &None, 0);
+    let gated = m.may_disable(src);
     while let Some(item) = stack.pop() {
-        if !m.enabled(item.node, src) {
+        if gated && !m.enabled(item.node, src) {
             continue;
         }
         match m.classify(item.node, src) {
@@ -783,7 +792,12 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     parent: item.parent,
                     is_test: false,
                     extra: false,
-                    decl_only: PROTOTYPE_TYPES.contains(&node.kind_str()),
+                    // (Objective-C: a method an `@interface` or a
+                    // `@protocol` declares, whose body an `@implementation`
+                    // writes)
+                    decl_only: PROTOTYPE_TYPES.contains(&node.kind_str())
+                        || (node.kind_str() == "method_declaration"
+                            && crate::parse::current() == Some(crate::lang::Lang::ObjC)),
                     container: false,
                     value_path: None,
                     declared_type: None,
@@ -810,16 +824,21 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                     start_byte: node.start_byte(),
                     end_byte: node.end_byte(),
                     rare: DefRare {
+                        indirect: false,
+                        locks_closure: false,
+                        returns_new: false,
                         owner_targs: Vec::new(),
                         owner,
                         object: None,
                         table: None,
                         value: None,
                         alias_args: Vec::new(),
+                        property: None,
                         key: None,
                         returned_parts: Vec::new(),
                         returned_members: Vec::new(),
                         scope_lines: None,
+                        scope_bytes: None,
                         targs: Vec::new(),
                         targ_elems: Vec::new(),
                         base_targs: Vec::new(),
@@ -842,6 +861,8 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
                         type_bounds_all: Vec::new(),
                         type_defaults: Vec::new(),
                         where_bounds: Vec::new(),
+                        sync: None,
+                        guarded_by: None,
                     }
                     .boxed(),
                 });

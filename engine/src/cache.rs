@@ -39,8 +39,19 @@ pub const CACHE_DIR: &str = "cache";
 /// keeps class-body C++ using-declarations; 45 reads a function under
 /// parentheses or a cast as that function, a Vue component as its `<script>`,
 /// and a request URL a local `const` holds (0.5.85); 46 keeps the
-/// fingerprints of the functions' bodies (0.5.86).
-pub const FORMAT: u32 = 46;
+/// fingerprints of the functions' bodies (0.5.86); 47 keeps the concurrency
+/// ranges and the comments that state a reason and the ADR / RFC citations
+/// (`rationale.rs`), reads Svelte and Astro components and Lua; 48 reads the
+/// concurrency ranges in C and C++ too, with the member around one written
+/// through `.`, and keeps the bytes a Lua local definition is a name in
+/// (`DefRare::scope_bytes`) and a chunk's tables; 49 keeps whether a field is
+/// written as a pointer or reference, and the `only:` / `except:` lists of an
+/// Elixir `import`; 50 reads the concurrency ranges in every language, and
+/// Objective-C (`.m`, and a `.h` that writes `@interface`, once read as C);
+/// 51 fresh locals in every language; 52 closures a callee runs under its own
+/// lock; 53 the callables that give back only new objects; 54 the two lines of
+/// work above in one engine (0.5.87).
+pub const FORMAT: u32 = 54;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

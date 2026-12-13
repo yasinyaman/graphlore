@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from . import config, engine
+from . import plugin as plugin_mod
 from . import server as srv
-from .change_review import _code
+from .change_review import _code, _md_text
 from .graph import (
     _CONTAINMENT_RELATIONS,
     _DOCUMENT_RELATIONS,
@@ -95,6 +96,14 @@ RULES: tuple[Rule, ...] = (
     Rule("unrequested_route", "low", "Routes nothing in the graph requests", "graphlore_routes",
          "routes with no client call in this graph, counted only when the graph holds "
          "clients of other routes"),
+    Rule("undeclared_import", "low", "Packages imported and declared in no manifest",
+         "graphlore_package_apis",
+         "an external package the code imports that no manifest of its language names: "
+         "installed by hand or through another dependency"),
+    Rule("unimported_dependency", "low", "Dependencies no code imports",
+         "graphlore_package_apis",
+         "a package a manifest declares that no import in the graph reaches; a plugin, a "
+         "command-line tool or a type stub looks the same"),
     Rule("type_only_import_cycle", "low", "Type-only import cycles", "graphlore_cycles",
          "an import loop that exists for the type checker alone"),
 )
@@ -401,6 +410,14 @@ def _apis(tool: _Tools, top: int) -> dict[str, Any]:
             rows, p.get("total", len(rows)), "graphlore_package_apis", top,
             standard_library=p.get("stdlib_packages", 0),
             **({"not_read": p["not_read"]} if p.get("not_read") else {}))
+        if "declared_never_imported" in p:
+            # (the graph holds what the manifests declare: schema 8 and a manifest read)
+            undeclared = [{"package": x.get("package", ""), "files": x.get("file_count", 0)}
+                          for x in p.get("packages", []) if x.get("declared") == []]
+            never = list(p.get("declared_never_imported", []))
+            out["undeclared"] = _part(undeclared, len(undeclared), "graphlore_package_apis", top)
+            out["unimported"] = _part([{"package": x} for x in never], len(never),
+                                      "graphlore_package_apis", top)
     return out
 
 
@@ -453,7 +470,8 @@ def _health(tool: _Tools) -> dict[str, Any]:
         out["graph"] = {"healthy": v.get("healthy"), "issues": v.get("issues", {}),
                         "total_issues": v.get("total_issues", 0), "tool": "graphlore_validate"}
         # what a SCIP index of the project made of the edges; empty without one
-        out["compiler_index"] = v.get("resolved_edges") or {}
+        # (the plugins' edges are reported by their own sections, not here)
+        out["compiler_index"] = (v.get("resolved_edges") or {}).get("precision") or {}
     f = tool("graphlore_freshness", scoped=False)
     if f is not None:
         out["freshness"] = {"stale": f.get("stale"), "head": f.get("head"),
@@ -463,37 +481,56 @@ def _health(tool: _Tools) -> dict[str, Any]:
     return out
 
 
-def _findings(r: dict[str, Any]
-              ) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
-    """The register: each kind of ``RULES`` with what was counted of it and its
-    first evidence, most severe first; the kinds that were checked and found
-    none; and the kinds that could not be checked here, each with why. "None
-    found" is said only of what was looked for."""
-    found: dict[str, tuple[int, list[str]]] = {}
+def _site(site: str) -> tuple[str, int]:
+    """``file:L12`` as (file, 12); a site with no line is (site, 0)."""
+    file, sep, line = str(site).rpartition(":L")
+    return (file, int(line)) if sep and line.isdigit() else (str(site), 0)
+
+
+def finding_rows(r: dict[str, Any]
+                 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+    """Each kind of ``RULES`` the report checked, with its rows; and the kinds
+    it could not check here, each with why. A row is ``text`` (the evidence as
+    the register prints it), ``key`` (what names the finding whatever line it
+    moves to: files, names, a route; never a line number), ``file`` and
+    ``line`` where it is (empty and 0 when the part gives no file) and
+    ``node``, a display label that places it when it has no file of its own.
+
+    ``analyze(top=...)`` cuts each part's rows: with a ``top`` past every
+    total, the rows here are all of them (``graphlore check`` reads it so)."""
+    rows: dict[str, list[dict[str, Any]]] = {}
     skipped: dict[str, str] = {}
 
-    def put(kind: str, count: int, evidence: list[str]) -> None:
-        found[kind] = (int(count or 0), [e for e in evidence if e][:_EVIDENCE])
+    def row(text: str, key: list[str], file: str = "", line: int = 0, node: str = ""
+            ) -> dict[str, Any]:
+        return {"text": text, "key": [str(k) for k in key], "file": file, "line": line,
+                "node": node}
 
     cyc = r.get("cycles")
     if cyc:
-        rows = cyc["rows"]
-        loop = lambda x: " → ".join(x["path"])  # noqa: E731
-        for kind, key, pick in (
-                ("runtime_import_cycle", "runtime_import",
+        for kind, pick in (
+                ("runtime_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "runtime"),
-                ("deferred_import_cycle", "deferred_import",
+                ("deferred_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "deferred"),
-                ("type_only_import_cycle", "type_only_import",
+                ("type_only_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "type-only"),
-                ("call_cycle", "call", lambda x: x["kind"] == "calls")):
-            put(kind, cyc["counts"][key], [loop(x) for x in rows if pick(x)])
+                ("call_cycle", lambda x: x["kind"] == "calls")):
+            # an import cycle's path is of files; a call cycle's of definitions
+            rows[kind] = [
+                row(" → ".join(x["path"]), sorted(set(x["path"])),
+                    file=x["path"][0] if x["kind"] == "imports" and x["path"] else "",
+                    line=1 if x["kind"] == "imports" and x["path"] else 0,
+                    node=x["path"][0] if x["kind"] != "imports" and x["path"] else "")
+                for x in cyc["rows"] if pick(x)]
     lay = r.get("layers")
     if lay and "skipped" in lay:
         skipped["layer_violation"] = lay["skipped"]
     elif lay:
-        put("layer_violation", lay["total"],
-            [f"{v['site']} imports {v['to_file']}" for v in lay["rows"]])
+        rows["layer_violation"] = [
+            row(f"{v['site']} imports {v['to_file']}",
+                [_site(v["site"])[0], v["to_file"]], *_site(v["site"]))
+            for v in lay["rows"]]
     cou = r.get("coupling")
     if cou:
         state = cou["shared_state"]
@@ -502,39 +539,103 @@ def _findings(r: dict[str, Any]
             pair = " and ".join(p for p in x["example"] if p)
             return f"{x['kind']} {x['state']}" + (f": {pair}" if pair else "")
 
-        put("hidden_shared_state", state["hidden"] - state["co_changing"],
-            [where(x) for x in state["rows"] if x["hidden_pairs"] and not x["co_changing_pairs"]])
+        def shared(x: dict[str, Any]) -> dict[str, Any]:
+            return row(where(x), [x["kind"], x["state"]],
+                       node=next((p for p in x["example"] if p), ""))
+
+        rows["hidden_shared_state"] = [shared(x) for x in state["rows"]
+                                       if x["hidden_pairs"] and not x["co_changing_pairs"]]
         if cou["history_usable"]:
-            put("co_changing_hidden_state", state["co_changing"],
-                [where(x) for x in state["rows"] if x["co_changing_pairs"]])
-            put("hidden_co_change", cou["co_change"]["total"],
-                [" and ".join(x["files"]) for x in cou["co_change"]["rows"]])
+            rows["co_changing_hidden_state"] = [shared(x) for x in state["rows"]
+                                                if x["co_changing_pairs"]]
+            rows["hidden_co_change"] = [
+                row(" and ".join(x["files"]), sorted(x["files"]),
+                    *((sorted(x["files"])[0], 1) if x["files"] else ("", 0)))
+                for x in cou["co_change"]["rows"]]
         else:
             why = str(cou["history"].get("note") or "no git history was read")
             skipped["co_changing_hidden_state"] = skipped["hidden_co_change"] = why
     fra = r.get("fragility")
     if fra:
-        put("cut_point", fra["cut_points"]["total"],
-            [f"{x['file']} (cuts off {x['cuts_off']} file(s))" for x in fra["cut_points"]["rows"]])
+        rows["cut_point"] = [row(f"{x['file']} (cuts off {x['cuts_off']} file(s))",
+                                 [x["file"]], x["file"], 1)
+                             for x in fra["cut_points"]["rows"]]
     dup = r.get("duplication") or {}
     if "identical_bodies" in dup:
-        put("identical_bodies", dup["identical_bodies"]["total"],
-            [" = ".join(d["site"] for d in g["definitions"][:2])
-             for g in dup["identical_bodies"]["rows"]])
+        rows["identical_bodies"] = [
+            row(" = ".join(d["site"] for d in g["definitions"][:2]),
+                sorted(f"{_site(d['site'])[0]}:{d['node']}" for d in g["definitions"]),
+                *(_site(g["definitions"][0]["site"]) if g["definitions"] else ("", 0)))
+            for g in dup["identical_bodies"]["rows"]]
     if "same_names" in dup:
-        put("same_names", dup["same_names"]["total"],
-            [f"{g['name']} ({', '.join(g['sites'][:2])})" for g in dup["same_names"]["rows"]])
+        rows["same_names"] = [
+            row(f"{g['name']} ({', '.join(g['sites'][:2])})", [g["language"], g["name"]],
+                *(_site(g["sites"][0]) if g["sites"] else ("", 0)))
+            for g in dup["same_names"]["rows"]]
     dead = r.get("dead_code")
     if dead:
-        put("unreferenced", dead["total"], [f"{x['node']} ({x['site']})" for x in dead["rows"]])
+        rows["unreferenced"] = [row(f"{x['node']} ({x['site']})",
+                                    [_site(x["site"])[0], x["node"]], *_site(x["site"]))
+                                for x in dead["rows"]]
     apis = r.get("apis") or {}
     if "routes" in apis and apis["routes"]["clients_in_graph"]:
-        unreq = apis["unrequested"]
-        put("unrequested_route", unreq["total"],
-            [f"{x['method']} {x['pattern']} ({x['site']})" for x in unreq["rows"]])
+        rows["unrequested_route"] = [
+            row(f"{x['method']} {x['pattern']} ({x['site']})",
+                [x["method"], x["pattern"], _site(x["site"])[0]], *_site(x["site"]))
+            for x in apis["unrequested"]["rows"]]
     elif "routes" in apis:
         skipped["unrequested_route"] = ("the graph holds no client of any route, so it "
                                         "cannot tell which are requested")
+    if "undeclared" in apis:
+        rows["undeclared_import"] = [
+            row(f"{x['package']} ({x['files']} file(s))", [x["package"]])
+            for x in apis["undeclared"]["rows"]]
+        rows["unimported_dependency"] = [row(x["package"], [x["package"]])
+                                         for x in apis["unimported"]["rows"]]
+    elif "packages" in apis:
+        skipped["undeclared_import"] = skipped["unimported_dependency"] = (
+            "the graph holds no manifest's dependencies (none read, or a graph built "
+            "before schema 8)")
+    return rows, skipped
+
+
+def _findings(r: dict[str, Any]
+              ) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
+    """The register: each kind of ``RULES`` with what was counted of it and its
+    first evidence, most severe first; the kinds that were checked and found
+    none; and the kinds that could not be checked here, each with why. "None
+    found" is said only of what was looked for."""
+    rows, skipped = finding_rows(r)
+    # how many there are is each part's total; its rows may be cut (``top``)
+    totals: dict[str, int] = {kind: len(found) for kind, found in rows.items()}
+    cyc = r.get("cycles")
+    if cyc:
+        totals.update({
+            "runtime_import_cycle": cyc["counts"]["runtime_import"],
+            "deferred_import_cycle": cyc["counts"]["deferred_import"],
+            "type_only_import_cycle": cyc["counts"]["type_only_import"],
+            "call_cycle": cyc["counts"]["call"]})
+    if "layer_violation" in rows:
+        totals["layer_violation"] = r["layers"]["total"]
+    cou = r.get("coupling")
+    if cou and "hidden_shared_state" in rows:
+        state = cou["shared_state"]
+        totals["hidden_shared_state"] = state["hidden"] - state["co_changing"]
+        if "co_changing_hidden_state" in rows:
+            totals["co_changing_hidden_state"] = state["co_changing"]
+            totals["hidden_co_change"] = cou["co_change"]["total"]
+    for kind, part in (("cut_point", (r.get("fragility") or {}).get("cut_points")),
+                       ("identical_bodies", (r.get("duplication") or {}).get("identical_bodies")),
+                       ("same_names", (r.get("duplication") or {}).get("same_names")),
+                       ("unreferenced", r.get("dead_code")),
+                       ("unrequested_route", (r.get("apis") or {}).get("unrequested")),
+                       ("undeclared_import", (r.get("apis") or {}).get("undeclared")),
+                       ("unimported_dependency", (r.get("apis") or {}).get("unimported"))):
+        if kind in rows and part:
+            totals[kind] = part["total"]
+    found: dict[str, tuple[int, list[str]]] = {
+        kind: (int(totals.get(kind) or 0), [x["text"] for x in rows[kind] if x["text"]][:_EVIDENCE])
+        for kind in rows}
 
     # RULES is written most severe first, and a stable sort keeps a kind's place in it
     hits = sorted((rule for rule in RULES if found.get(rule.kind, (0, []))[0] > 0),
@@ -543,11 +644,48 @@ def _findings(r: dict[str, Any]
         {"kind": rule.kind, "severity": rule.severity, "title": rule.title,
          "count": found[rule.kind][0], "evidence": found[rule.kind][1], "tool": rule.tool}
         for rule in hits]
+    # a plugin's findings, after graphlore's of the same severity (a stable sort)
+    listed = sorted(listed + _plugin_findings(r.get("plugins") or []),
+                    key=lambda f: SEVERITIES.index(f["severity"]))
     clear = [rule.title for rule in RULES if rule.kind in found and found[rule.kind][0] == 0]
     not_checked = [{"title": rule.title,
                     "why": skipped.get(rule.kind) or f"{rule.tool} gave no answer"}
                    for rule in RULES if rule.kind not in found]
     return listed, clear, not_checked
+
+
+def _plugins(tool: _Tools, nodes: list[dict], edges: list[dict], view: Any, top: int,
+             scope: str) -> list[dict[str, Any]]:
+    """Each enabled plugin's report section (``api.report_section``). One that
+    raises or returns something malformed costs its section and a line of
+    ``notes``, never the report."""
+    parts: list[dict[str, Any]] = []
+    for sec in plugin_mod.report_sections():
+        ctx = plugin_mod.ReportContext(nodes, edges, view.nodes, view.edges, scope, top)
+        try:
+            with srv._collector_paused():
+                parts.append(plugin_mod.report_part(sec.plugin, sec.title, sec.fn(ctx), top))
+        except Exception as e:  # noqa: BLE001 - a plugin's failure costs its section
+            tool.notes.append(f"plugin {sec.plugin} ({sec.title}): {type(e).__name__}: {e}")
+    return parts
+
+
+def _plugin_findings(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The plugins' findings as rows of the register: one per kind, with how many
+    there are, the most severe severity given and the first evidence."""
+    rows: dict[str, dict[str, Any]] = {}
+    for part in parts:
+        for f in part["findings"]:
+            row = rows.setdefault(f["kind"], {
+                "kind": f["kind"], "severity": f["severity"], "title": f["title"],
+                "count": 0, "evidence": [], "tool": f"plugin {part['plugin']}",
+                "plugin": part["plugin"]})
+            row["count"] += 1
+            if SEVERITIES.index(f["severity"]) < SEVERITIES.index(row["severity"]):
+                row["severity"] = f["severity"]
+            if f["evidence"] and len(row["evidence"]) < _EVIDENCE:
+                row["evidence"].append(f["evidence"])
+    return sorted(rows.values(), key=lambda x: (SEVERITIES.index(x["severity"]), -x["count"]))
 
 
 # --- the report -----------------------------------------------------------------
@@ -559,6 +697,7 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
     ``top`` is how many rows each list shows; every list says how many there
     are. ``scope`` is the analysis scope the tools take (path prefixes, globs,
     ``+tests``, ``+vendored``, ``+external``), given to each of them."""
+    srv._load_plugins()  # GRAPHLORE_PLUGINS: their report sections
     scope = scope.strip()
     top = max(1, int(top))
     graph = _graph(build)
@@ -586,6 +725,7 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
         "dead_code": _dead_code(tool, top),
         "duplication": _duplication(tool, nodes, edges, top),
         "health": _health(tool),
+        "plugins": _plugins(tool, nodes, edges, view, top, scope),
     }
     r["findings"], r["clear"], r["not_checked"] = _findings(r)
     r["severity_counts"] = {s: sum(1 for f in r["findings"] if f["severity"] == s)
@@ -597,7 +737,8 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
     r["content_trust"] = srv._CONTENT_TRUST
     r["untrusted_fields"] = [
         "project", "findings[].evidence", "architecture", "cycles.rows", "layers.rows",
-        "coupling", "fragility", "apis", "dead_code.rows", "duplication", "scope", "notes"]
+        "coupling", "fragility", "apis", "dead_code.rows", "duplication", "scope", "notes",
+        "plugins", "findings[].title"]
     return r
 
 
@@ -610,6 +751,11 @@ def analyze(*, build: bool = True, top: int = DEFAULT_TOP, scope: str = "") -> d
 
 class Repo(str):
     """Text that comes from the repository."""
+
+
+class Plain(Repo):
+    """Text from the repository or a plugin, written as prose (not as code) and
+    escaped: Markdown can read no markup in it, HTML none either."""
 
 
 class Tool(Repo):
@@ -701,6 +847,9 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
                     [[Sev(f["severity"]), Lines([f["title"], Tool(f["tool"])]), f["count"],
                       Lines([Repo(e) for e in f["evidence"]]) if f["evidence"] else "—"]
                      for f in r["findings"]], (2,)))
+        if any(f.get("plugin") for f in r["findings"]):
+            doc.append(("p", ["A row whose tool is a plugin carries the severity that plugin "
+                              "gives; graphlore's table does not rank it."], "note"))
     else:
         doc.append(("p", ["Nothing of the kinds the register holds was found."], ""))
     lower = lambda t: t[0].lower() + t[1:]  # noqa: E731
@@ -895,6 +1044,21 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
         doc += _table(pk, ["Package", "Files", "Names used"],
                       lambda x: [Repo(x["package"]), x["files"], x["names_used"]],
                       "packages", (1, 2))
+    undeclared, unimported = apis.get("undeclared"), apis.get("unimported")
+    if undeclared is not None and undeclared["rows"]:
+        doc.append(("h3", "Packages imported and declared in no manifest"))
+        doc.append(("p", ["Only where a manifest of the importing file's language was "
+                          "read: such a package comes through another dependency or was "
+                          "installed by hand."], "note"))
+        doc += _table(undeclared, ["Package", "Files"],
+                      lambda x: [Repo(x["package"]), x["files"]], "packages", (1,))
+    if unimported is not None and unimported["rows"]:
+        doc.append(("h3", "Dependencies no code imports"))
+        doc.append(("p", ["Declared in a manifest of Python, JavaScript/TypeScript, Rust "
+                          "or Go, and reached by no import in the graph. Candidates: a "
+                          "plugin loaded by name, a command-line tool, a type stub or a "
+                          "build dependency looks the same."], "note"))
+        doc += _table(unimported, ["Package"], lambda x: [Repo(x["package"])], "packages")
 
     # --- dead code and duplication ---
     doc.append(("h2", "Unreferenced and duplicated code", False))
@@ -931,6 +1095,18 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
                       lambda x: [Repo(x["name"]), x["language"], x["modules"],
                                  _repo_list(x["sites"], "; ")], "names", (2,))
 
+    # --- what plugins add ---
+    for part in r.get("plugins") or []:
+        doc.append(("h2", Plain(part["title"]), False))
+        doc.append(("p", ["From the plugin ", Tool(part["plugin"]),
+                          " (GRAPHLORE_PLUGINS), not from graphlore's own tools."], "note"))
+        doc += [("p", [Plain(t)], "") for t in part["text"]]
+        if part["rows"]:
+            doc += _table({**part, "tool": ""}, [Plain(c) for c in part["columns"]],
+                          lambda x, cols=part["columns"]: [Repo(x[c]) for c in cols], "rows")
+        elif not part["text"]:
+            doc.append(("p", ["Nothing to list."], ""))
+
     # --- how to read ---
     doc.append(("h2", "How to read this report", True))
     doc.append(("h3", "Where it comes from"))
@@ -949,7 +1125,8 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
     elif idx is not None:
         lines.append(["No compiler index (SCIP) of the project was read, so no edge here is "
                       "confirmed by a type checker: a call through an object whose type the "
-                      "rules cannot tell, a callback or dynamic dispatch can be missing."])
+                      "rules cannot tell, a callback or dynamic dispatch can be missing. "
+                      "`graphlore scip` names the indexer that makes one."])
     if fresh:
         lines.append(["Freshness: " + (str(fresh.get("recommendation") or "unknown")) + "."])
     if r["dirty_worktree"]:
@@ -1008,6 +1185,8 @@ def _md_cell(cell: Cell) -> str:
         return "".join(_md_cell(c) for c in cell)
     if isinstance(cell, Lines):
         return "; ".join(_md_cell(c) for c in cell.items)
+    if isinstance(cell, Plain):
+        return _md_text(cell)
     if isinstance(cell, Repo):
         return _code(cell)
     if isinstance(cell, Sev):
@@ -1029,7 +1208,7 @@ def render_markdown(r: dict[str, Any], title: str = "") -> str:
         elif kind == "tiles":
             out += [" · ".join(f"**{v}** {label}" for v, label, _cls in b[1]), ""]
         elif kind in ("h2", "h3"):
-            out += [("## " if kind == "h2" else "### ") + b[1], ""]
+            out += [("## " if kind == "h2" else "### ") + _md_cell(b[1]), ""]
         elif kind == "p":
             out += [_md_cell(b[1]), ""]
         elif kind == "bars":
@@ -1037,7 +1216,7 @@ def render_markdown(r: dict[str, Any], title: str = "") -> str:
         elif kind == "list":
             out += [f"- {_md_cell(item)}" for item in b[1]] + [""]
         elif kind == "table":
-            out.append("| " + " | ".join(b[1]) + " |")
+            out.append("| " + " | ".join(_md_cell(h) for h in b[1]) + " |")
             out.append("|" + "|".join("---:" if i in b[3] else "---"
                                       for i in range(len(b[1]))) + "|")
             out += ["| " + " | ".join(_md_cell(c).replace("|", "\\|") for c in row) + " |"
@@ -1046,14 +1225,6 @@ def render_markdown(r: dict[str, Any], title: str = "") -> str:
         elif kind == "footer":
             out += ["---", "", f"<sub>{_FOOT}</sub>"]
     return "\n".join(out) + "\n"
-
-
-def _md_text(text: str) -> str:
-    """Text that is no code, with what Markdown would read as markup escaped."""
-    s = str(text).replace("\n", " ").replace("\r", " ")
-    for ch in "\\`*_[]<>#|@":
-        s = s.replace(ch, "\\" + ch)
-    return s
 
 
 # HTML
@@ -1069,6 +1240,8 @@ def _html_cell(cell: Cell) -> str:
         return "".join(f"<div>{_html_cell(c)}</div>" for c in cell.items)
     if isinstance(cell, Tool):
         return f'<code class="tool">{_h(cell)}</code>'
+    if isinstance(cell, Plain):
+        return _h(cell)
     if isinstance(cell, Repo):
         return f"<code>{_h(cell)}</code>"
     if isinstance(cell, Sev):

@@ -1,0 +1,186 @@
+{
+ "layers": {
+  "src/graphlore/agents_md.py": [],
+  "src/graphlore/clients.py": [],
+  "src/graphlore/cli.py": [
+   "*"
+  ],
+  "src/graphlore/hooks.py": [
+   "src/graphlore/config.py"
+  ],
+  "src/graphlore/oauth.py": [
+   "src/graphlore/config.py"
+  ],
+  "src/graphlore/config.py": [],
+  "src/graphlore/engine.py": [
+   "src/graphlore/config.py"
+  ],
+  "src/graphlore/graph.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py"
+  ],
+  "src/graphlore/algorithms.py": [],
+  "src/graphlore/history.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py"
+  ],
+  "src/graphlore/spans.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py"
+  ],
+  "src/graphlore/scope.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py"
+  ],
+  "src/graphlore/apis.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py"
+  ],
+  "src/graphlore/routes.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py"
+  ],
+  "src/graphlore/imports.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py"
+  ],
+  "src/graphlore/scip.py": [
+   "src/graphlore/config.py"
+  ],
+  "src/graphlore/resolve.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py",
+   "src/graphlore/imports.py",
+   "src/graphlore/scip.py"
+  ],
+  "src/graphlore/review.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py",
+   "src/graphlore/imports.py",
+   "src/graphlore/scip.py",
+   "src/graphlore/resolve.py"
+  ],
+  "src/graphlore/viz.py": [
+   "src/graphlore/graph.py"
+  ],
+  "src/graphlore/embed.py": [
+   "src/graphlore/config.py"
+  ],
+  "src/graphlore/search.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py",
+   "src/graphlore/imports.py",
+   "src/graphlore/scip.py",
+   "src/graphlore/resolve.py",
+   "src/graphlore/review.py",
+   "src/graphlore/viz.py",
+   "src/graphlore/embed.py"
+  ],
+  "src/graphlore/server.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py",
+   "src/graphlore/imports.py",
+   "src/graphlore/scip.py",
+   "src/graphlore/resolve.py",
+   "src/graphlore/review.py",
+   "src/graphlore/viz.py",
+   "src/graphlore/embed.py",
+   "src/graphlore/search.py",
+   "src/graphlore/oauth.py"
+  ],
+  "src/graphlore/change_review.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py",
+   "src/graphlore/imports.py",
+   "src/graphlore/scip.py",
+   "src/graphlore/resolve.py",
+   "src/graphlore/review.py",
+   "src/graphlore/viz.py",
+   "src/graphlore/embed.py",
+   "src/graphlore/search.py",
+   "src/graphlore/server.py"
+  ],
+  "src/graphlore/audit_report.py": [
+   "src/graphlore/config.py",
+   "src/graphlore/engine.py",
+   "src/graphlore/graph.py",
+   "src/graphlore/algorithms.py",
+   "src/graphlore/history.py",
+   "src/graphlore/spans.py",
+   "src/graphlore/scope.py",
+   "src/graphlore/apis.py",
+   "src/graphlore/routes.py",
+   "src/graphlore/imports.py",
+   "src/graphlore/scip.py",
+   "src/graphlore/resolve.py",
+   "src/graphlore/review.py",
+   "src/graphlore/viz.py",
+   "src/graphlore/embed.py",
+   "src/graphlore/search.py",
+   "src/graphlore/server.py",
+   "src/graphlore/change_review.py"
+  ]
+ }
+}

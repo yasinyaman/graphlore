@@ -13,8 +13,8 @@ Where it stands, in numbers that are measured:
 - **14 languages**: Python, JavaScript, TypeScript, Go, Java, Kotlin, Scala,
   C#, Rust, Swift, C, C++, Ruby and PHP, each with definitions and spans,
   resolved imports, calls, bases and type references, shared state, and HTTP
-  routes and requests. A Vue component (`.vue`) is read as its `<script>`, in
-  JavaScript or TypeScript.
+  routes and requests. A Vue, Svelte or Astro component is read through its
+  scripts, in JavaScript or TypeScript.
 - **3,189 of 3,598 name-resolution cases hold.** Each language's binding rules
   are read out of its specification and its compiler, one small project per
   rule ([resolution-rules.md](resolution-rules.md)); the 409 that do not hold
@@ -44,7 +44,7 @@ constructors, overloads by conversion rank).
   (`.graphifyignore` / `.graphloreignore` are the engine's own and always
   hold), skipping the output
   directory, `node_modules`, virtualenvs and files over 2 MB. Source files with
-  an extension no module reads (`.lua`, `.zig`, `.ex`, …) are counted in the
+  an extension no module reads (`.zig`, `.ex`, `.m`, …) are counted in the
   build reply, not dropped silently.
 - **Definitions in 14 languages.** Python, JavaScript, TypeScript, TSX, Go,
   Java, Kotlin, Scala, C#, Rust, Swift, C, C++, Ruby and PHP, with tree-sitter
@@ -56,6 +56,71 @@ constructors, overloads by conversion rank).
   `declaration`. Properties (C#, Swift, Kotlin, TS/JS class fields) and
   module-level constants (TS/JS `const`, Rust `const` / `static`) are nodes too,
   with `kind: property` / `constant`.
+- **Lua: definitions, imports and calls.** Since 0.5.87 a `.lua` file's
+  functions are nodes with their spans, in the order and with the qualnames
+  `spans.py` gives: `function f()`, `local function f()`, `local f =
+  function()`, and `function M.f()` / `function M:f()`, a method of `M`
+  under its bare name (`M:f` is `M.f` with an implicit `self`). A function
+  assigned to a field (`M.f = function() … end`) is no definition, as in
+  `spans.py`. A `require` of a literal name is an import of the file it
+  names on `package.path` (`a.b` is `a/b.lua` or `a/b/init.lua`, from the
+  project's root or a root such as `lua/`), or of an external package under
+  its first segment. A table a file binds (`local M = {}`) is a `module`
+  node with its functions as methods, and `return M` is what `require`
+  gives: `m.f()` and `m:f()` on a required module reach that module's
+  `M.f`. Locals follow Lua's block scopes: a local function is a name from
+  its declaration to the end of its block, and hides a global of its name.
+  `_G.f` is the global. Metatables are followed: `setmetatable(t, T)` gives
+  `t` `T`'s methods, through an `__index` chain, and an operator or a call
+  of a table is its metamethod. `dofile` is not followed yet ([rules, 74](engine-rules.md#s74), [75](engine-rules.md#s75),
+  [77](engine-rules.md#s77)).
+- **Elixir: definitions, imports and calls.** Since 0.5.87 an `.ex` or `.exs`
+  file's modules and functions are nodes with their spans, the same rule in
+  `spans.py` and the engine: `defmodule`, `defprotocol` and `defimpl P, for:
+  T` (the module `P.T`), and `def`, `defp`, `defmacro`, `defguard`,
+  `defdelegate` named by their head, each clause a node of its own. A
+  function's region takes in the `@doc`, `@spec` and `@impl` above it.
+  `alias`, `import`, `require` and `use` are imports of the module
+  `defmodule` defines, wherever it is, the first segment expanded through
+  the aliases in force (`alias MyApp.Accounts` then `alias Accounts.User`);
+  a module the project does not define is a package under its first
+  segment (`Ecto` of `Ecto.Query`). A call is the function of its module,
+  name and arity: `Mod.f(x)` through the aliases in force, `f(x)` the
+  module's own or an imported one (`only:` / `except:` with their
+  arities), a capture `&f/1`, a pipe one argument more, `defdelegate` its
+  target; `%Mod{}` and `@derive` reference the module, `defimpl` and
+  `@behaviour` implement. Nothing is guessed by name: a variable called
+  (`f.(x)`) and an external module name nothing
+  ([rules, 76](engine-rules.md#s76), [78](engine-rules.md#s78),
+  [79](engine-rules.md#s79)).
+- **Objective-C: definitions, imports and messages.** Since 0.5.87 a `.m` file, and a `.h` that
+  writes `@interface` or `@protocol`, is read as Objective-C: `@interface`
+  and `@implementation` are the class, a category or extension adds to it,
+  `@protocol` is an interface, and a method is named by its selector
+  (`priceOf:withTax:`), `+` a class method, its doc comment its region.
+  Lines that are only a macro (`NS_ASSUME_NONNULL_BEGIN`) are blanked first.
+  `#import` finds headers as C does and as Xcode does (`<Fw/X.h>` of the
+  project's own framework is its `X.h`); `<UIKit/UIKit.h>` and `@import
+  UIKit;` are the framework `UIKit`. A message `[c total]` is a call of the
+  receiver's method, a class message of a class method; `@property` declares
+  its accessors, which dot syntax calls; literals and subscripts call their
+  methods. `.mm` is not
+  read ([rules, 80](engine-rules.md#s80), [81](engine-rules.md#s81),
+  [82](engine-rules.md#s82)).
+- **Vue, Svelte and Astro components.** A `.vue`, `.svelte` or `.astro`
+  file is read as JavaScript or TypeScript through its scripts (`<script>`
+  blocks, Astro's front matter), every other byte blanked so lines stay the
+  file's own. The component is a definition named after its file
+  (`user-card.vue` is `UserCard`, `+page.svelte` `Page`) spanning it, and
+  its module's default export; a component its template uses
+  (`<UserCard>`, `<user-card>` in Vue) is a `calls` edge from it with
+  `context: template` when the script imports that name. Expressions inside
+  the template are not read, nor aliases only a bundler's configuration
+  defines ([rules, 72](engine-rules.md#s72)). On three applications (a Vue
+  app, SvelteKit's RealWorld, an Astro site) every component file is read,
+  with 4, 17 and 72 template edges; the Vue app's few come from its imports
+  through `vite.config.js`'s `@` alias, without the `.vue` extension, which
+  the engine does not read.
 - **Containment.** `contains` from a file or an enclosing definition, `method`
   from a class-like definition to its callables (including Go receivers, Rust
   `impl` blocks, Swift extensions and C++ `Class::method` defined outside the
@@ -76,6 +141,59 @@ constructors, overloads by conversion rank).
 - **External names.** A module, package or base the project does not define
   is a node with `type: external`, `source_file: ""` and its `ecosystem`
   (`py`, `npm`, `go`, `jvm`, `dotnet`, `crate`, `php`, `gem`, `swift`, `c`).
+- **Package manifests.** `pyproject.toml`, `package.json`, `Cargo.toml`,
+  `go.mod`, `pom.xml`, `*.csproj`, `Gemfile`, `*.gemspec`, `composer.json`
+  and `build.gradle(.kts)` are each a package node (`type: package`, its
+  `ecosystem`, `source_file` the manifest, `source_location` the line of its
+  name), with a `depends_on` edge to each dependency it declares
+  (`source_location` its line; `context` `runtime`, `dev`, `optional`,
+  `peer`, `build`, or `indirect` for Go's `// indirect`) and an `includes`
+  edge to the file hub of each file of its language under its directory
+  that no nearer manifest of the language holds. The dependency is the
+  external node an import of the package makes (`ext_py_yaml` for `PyYAML`,
+  by a table of the distributions whose import name differs, with its
+  source; a crate's `-` written `_`), or the project's own package node when
+  one of its manifests names it. Read line by line, never run: what needs
+  running or another file (a `setup.py` with `install_requires`, a Gradle
+  `libs.x`, a Maven `${property}`) is counted in the build report's
+  `manifests.not_read`. A Maven `dependencyManagement`, `build` or
+  `profiles` block and a Cargo `[workspace.dependencies]` table declare no
+  dependency of their own. Both relations are derived: no code dependency,
+  and community detection does not weigh them (a package joins its files'
+  community; a declared package nothing imports joins its manifest's).
+  `engine/tests/manifests_golden.rs` holds each format.
+- **Comments that state a reason.** A comment, in any of the 14
+  languages, whose text starts with `NOTE:`, `WHY:`, `HACK:`, `IMPORTANT:`,
+  `RATIONALE:`, `TODO:` or `FIXME:` (as written; `TODO(name):` too) is a
+  node with `type: rationale`, its `marker`, `source_location` its lines
+  (a note goes on over the comment lines right under it, to an empty line
+  or another marker), its first 80 characters cut at a word as its label
+  and the whole note in `text` when cut. A `rationale_for` edge goes to the
+  definition it is written above (the comments under it and the
+  definition's decorators between them), else to the innermost one that
+  holds it, else to its file. What looks like a secret is `[redacted]`
+  (`rationale::redact`: a `password=` / `token:` value, a key of a known
+  shape, a JWT, a long hex or mixed base64 run). `ADR-12`, `ADR 0012`,
+  `RFC 42` in a comment or a Python docstring is a `cites` edge from the
+  same definition to the one document of the project that is that record
+  (`docs/adr/0012-….md`, `rfcs/0042-….md`, `adr-7.md`, or a page whose
+  first heading names it); a record no document is (an IETF RFC) or several
+  are names nothing, and the build report's `rationale` counts both. A
+  comment the engine blanks before parsing (inside a C `#define`, in a
+  component's template) is not read. Neither relation is a dependency, and
+  community detection does not weigh them: a note joins the community of
+  what it is about. `engine/tests/rationale_golden.rs` holds it.
+- **SQL schema files.** A table or view a `.sql` file creates is a
+  resource node (`resource` and `kind` `table` / `view`) at its `CREATE`,
+  with its `columns` (name, type, line) and the statements that create,
+  alter, index or drop it (`occurrences`); files are applied in path order,
+  so a migration's `ALTER TABLE … ADD COLUMN` adds to it. A foreign key is
+  a `references` edge (`context: foreign_key`), a view's tables `reads`
+  edges. The table a string of SQL or an ORM model in code names is that
+  node, by its last part lower-cased, an edge from every use. Read by a
+  statement scanner, not a grammar, so MySQL, Postgres, SQLite and T-SQL
+  DDL are all read ([rules, 73](engine-rules.md#s73) has why and what is
+  not read). `engine/tests/sql_golden.rs` holds it.
 - **Documents.** A page node per Markdown / reStructuredText file and a node per
   heading, nested by level (`code_only` skips them). A `.txt` file is
   reStructuredText under a Sphinx project whose `conf.py` makes `.txt` a
@@ -123,8 +241,9 @@ constructors, overloads by conversion rank).
   `.name()` / bare, and the layout is node-link (the conventions graphify's
   graphs had, kept so that nothing reading a graph.json had to change).
   `built_at_commit` is recorded for freshness. The graph says
-  `graph.engine: graphlore` and `schema_version: 7` (7: `documents` edges), and graphlore trusts
-  its edges: `ImportChecker` reads `runs` instead of re-checking an import
+  `graph.engine: graphlore` and `schema_version: 8` (7: `documents` edges;
+  8: package nodes, `depends_on` and `includes`), and graphlore trusts its
+  edges: `ImportChecker` reads `runs` instead of re-checking an import
   against the source, and calls and imports through a module object are
   edges of the graph itself, not added at read time.
 
@@ -588,8 +707,10 @@ What the lookup takes from each language's own rules:
 ### Communities
 
 `engine/src/community/` runs Leiden (local moving, refinement, aggregation, so
-every community is connected) to maximise modularity, on a graph of the
-internal nodes whose edges are weighted:
+every community is connected) to maximise modularity at a resolution of 1
+(`GRAPHLORE_COMMUNITY_RESOLUTION`, `--resolution` of `python -m
+graphlore_engine build|cluster`: from 0.1 to 10, kept from the previous graph
+when none is given), on a graph of the internal nodes whose edges are weighted:
 
 | | weight |
 |---|--:|
@@ -953,6 +1074,176 @@ repositories (`compare_engines.py --communities`, means per repository):
 Nothing a reader would notice improves, and with the dispatch edges alone
 26,667 of the 56,623 nodes land in a community of another id, which is what
 saved community names are keyed by.
+
+### Concurrency context
+
+A variable written on one thread and read on another is the shared state a
+race detector looks for, and Go, Java, C# and Rust write out where that
+happens: `go func(){…}()`, `new Thread(…)`, `Task.Run(…)`, `thread::spawn(…)`;
+`mu.Lock()`, `synchronized`, `lock`, `let g = m.lock()`; `unsafe { … }`. C and
+C++ write it as library calls: `pthread_create(&t, 0, worker, arg)`,
+`std::thread t(worker)`; `pthread_mutex_lock(&m)` … `pthread_mutex_unlock(&m)`,
+`std::lock_guard<std::mutex> g(m)`, clang's `GUARDED_BY(mu)` ([section
+66](engine-rules.md#s66)). The
+engine reads those off the syntax (`engine/src/concurrency.rs`, the rules in
+[engine-rules.md](engine-rules.md#s63)) and keeps them on the state edges as
+extra keys, written only when set:
+
+- `concurrent` (`goroutine` / `thread` / `task`) on a `reads` / `writes` edge
+  whose site is written in a closure that runs elsewhere;
+- `locked` when every site of the edge holds a lock (the lockset of Eraser,
+  kept as one boolean, as RacerD's first abstraction does: some lock, not
+  which). A lock taken around a `go func(){…}()` is not held in the
+  goroutine;
+- `unsafe` when a site is unsafe code (C#, Rust);
+- `fresh` on a `writes` edge whose every site writes through a local that
+  holds an object made in its function and handed nowhere yet
+  (`h := new(Host); h.Port = 1`, `var b = new Box(); b.A = 1`), until the
+  local is used as a value or inside a spawn;
+- a `spawns` edge (`context` = what runs it) from a definition to the
+  function it hands to a spawn or calls in a spawned closure, beside the call
+  edge. Community detection does not read it;
+- on a state node, `sync` when its declaration's type synchronizes itself
+  (`mutex`, `atomic`, `channel`, `concurrent`, `once`, `thread_local`,
+  `volatile`) and `guarded_by` for Java's `@GuardedBy("x")`.
+
+`graphlore_race_candidates` reads them: a state written somewhere, touched
+from another thread (a site in a spawned closure, or a definition a spawned
+function or a web handler reaches within 4 calls) and not always under a
+lock, with no `sync` and no `guarded_by`; a `fresh` write does not count.
+A field one definition alone
+touches is left out unless that definition runs beside itself (a site in a
+spawned closure, a request handler): a callback's own flag is not shared. It
+answers with leads to confirm, not races found.
+
+| | resty (Go) | retrofit (Java) | RestSharp (C#) | ripgrep (Rust) |
+|---|--:|--:|--:|--:|
+| state edges | 2,327 | 857 | 2,631 | 2,530 |
+| … `locked` | 388 | 16 | 12 | 12 |
+| … `concurrent` | 14 | 0 | 4 | 0 |
+| `spawns` edges | 79 | 6 | 5 | 1 |
+| state nodes with `sync` | 42 | 21 | 5 | 18 |
+| `guarded_by` | 0 | 4 | 0 | 0 |
+| … `fresh` (writes) | 62 | 2 | 6 | 0 |
+| race candidates | 5 | 0 | 0 | 0 |
+| … before `fresh` and the one-definition rule | 12 | 2 | 0 | 0 |
+
+Measured 2026-12-12 with engine 0.5.87, on shallow clones of each
+repository's default branch; each build took 1.0 to 5.0 s. Twelve `locked`
+edges, eight `concurrent` edges, ten `spawns` edges and ten `fresh` edges
+were read against their source, a few per repository, and each said what the
+code does (a `defer c.lock.RUnlock()` at the top of `Client.R`, RestSharp's
+`[MethodImpl(MethodImplOptions.Synchronized)]`, ripgrep's
+`self.inner.compiled.write()` guard held to the end of its loop body,
+resty's `cc := new(Client); *cc = *c` before `cc.isClosed = false`). Against
+engine 0.5.86 no edge or node of the four graphs went missing or changed
+(74,783 edges, 19,396 nodes) and no node moved to another community; what is
+new is the keys above and the `spawns` edges, and an update still writes the
+graph a full build does (`incremental_check.py`, five edits each).
+
+The candidates are leads, and on these four none was a race on reading. The
+first reading gave twelve in resty and two in retrofit, and two rules came
+from them. Six of resty's were a `Host` that `WeightedRoundRobin.Refresh`
+fills in after `hc := new(Host)`, a copy nothing else sees yet, published
+under the lock: that is `fresh`. retrofit's two (`CallCallback.terminated`,
+written and read by `onResponse` alone) are why a field one definition
+touches counts only when that definition runs beside itself. The five left
+in resty are `MultipartField`s written before the `go func()` that reads
+them, which the `go` statement orders: the engine does not read what happens
+before a spawn. Also without an edge: which lock is held, a lock its caller
+took, a callback a library runs on another thread without a spawn written in
+the code (an executor field named `service`, a `Runnable` class, `extends
+Thread`), a fresh local reassigned later and aliases. The other languages
+are read since then, below.
+
+resty's `locked` count was 382 before a release on a path that leaves (`if
+err != nil { mu.Unlock(); return err }`) stopped ending the lock for the
+statements after it: the six edges it added were each read against the
+source. In C and C++:
+
+| | nginx (C) | leveldb (C++) | cpr (C++) | hiredis (C) | cJSON (C) |
+|---|--:|--:|--:|--:|--:|
+| state edges | 40,115 | 3,825 | 4,564 | 1,671 | 1,110 |
+| … `locked` | 772 | 176 | 127 | 0 | 0 |
+| `spawns` edges | 1 | 2 | 21 | 0 | 0 |
+| state nodes with `sync` | 55 | 41 | 15 | 0 | 0 |
+| `guarded_by` | 0 | 44 | 0 | 0 | 0 |
+| race candidates | 51 | 0 | 41 | 0 | 0 |
+
+Measured 2026-12-13 with engine 0.5.87. nginx's one spawn is its thread
+pool (`ngx_thread_pool_init` → `ngx_thread_pool_cycle`); its workers are
+processes, and a task's handler, which `ngx_thread_task_post` runs from a
+struct field, is not read. Its first reading put `ngx_time_update`'s writes
+at the top, unlocked: they are under `if (!ngx_trylock(&ngx_time_lock))
+return;`, and the thread pool's queue under `if (ngx_thread_mutex_lock(…) !=
+NGX_OK) return NULL;`, which is why such an `if` holds its lock after it.
+What is left there is reached through `ngx_notify(ngx_thread_pool_handler)`,
+a callback the event loop runs, which the walk of 4 calls follows as if the
+thread ran it. leveldb's background work is started through
+`env_->Schedule(&DBImpl::BGWork, this)`, a callback the engine does not read
+as a spawn, so none of its state is reached from a thread.
+
+The seven other languages ([section 68](engine-rules.md#s68)) start
+threads and hold locks with library calls handed a closure: Python
+`threading.Thread(target=f)` and `with lock:`, Kotlin `thread { … }` and
+`lock.withLock { … }`, Scala `Future { … }` and `synchronized { … }`, Swift
+`queue.async { … }`, `Task { … }` and `defer { lock.unlock() }`, Ruby
+`Thread.new { … }` and `m.synchronize { … }`. An asyncio task (and a Swoole
+coroutine) shares its thread with every other: its context is `coroutine`,
+which the race candidates do not count as another thread. A Swift actor's
+property is `sync: actor`. JavaScript and PHP threads share no memory, so
+their spawns and locks are on the edges and their state is never a candidate:
+
+| | apscheduler (Python) | okhttp (Kotlin) | castor (Scala) | Alamofire (Swift) | puma (Ruby) | piscina (JS/TS) | amphp/parallel (PHP) |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| state edges | 1,171 | 13,628 | 26 | 3,364 | 2,724 | 560 | 158 |
+| … `locked` | 6 | 608 | 9 | 41 | 80 | 0 | 0 |
+| … `concurrent` | 3 | 11 | 0 | 55 | 29 | 0 | 1 |
+| `spawns` edges | 7 | 27 | 0 | 92 | 88 | 0 | 1 |
+| … `fresh` (writes) | 6 | 31 | 0 | 29 | 0 | 1 | 0 |
+| state nodes with `sync` | 4 | 112 | 4 | 8 | 15 | 0 | 0 |
+| race candidates | 1 | 20 | 0 | 19 | 55 | 0 | 0 |
+| left out as `cooperative` / `shared_nothing` | 44 | 0 | 0 | 0 | 0 | 0 | 7 |
+
+Measured 2026-12-13 with engine 0.5.87. Against the build before, only
+`spawns` edges were added, and resty, RestSharp and ripgrep did not change.
+Read against the source, a few per repository: okhttp's `toEvict.withLock {
+… }`, puma's `with_mutex do … end` (its own wrapper of `@mutex.synchronize`),
+Alamofire's `lock.around { … }` inside `Protected`, castor's `synchronized`,
+apscheduler's `with self._lock:` and `tg.start_soon(…)`, amphp's
+`$runtime->run(function (…) { … })`. Alamofire's top candidate, `Request.error`,
+is a computed property whose setter writes through `Protected`'s lock: the
+engine reads the property, not the store behind it.
+
+A lock taken somewhere other than the site counts too ([section
+70](engine-rules.md#s70)): a call made under a lock is `locked`, and what a
+function only ever called so touches holds it (`caller_locked`); a function
+that runs a closure it takes under its own lock (`Protected.write { … }`,
+puma's `with_mutex`, Ruby's `@m.synchronize { yield }`) makes what the
+closure touches `locked`. The race candidates go from 19 to 8 on Alamofire
+and from 55 to 51 on puma; on the others they do not change.
+
+A method call says what it is called on ([section
+71](engine-rules.md#s71)): `receiver: "new"` when the object was made just
+before it (`Builder().parse(s)`, a chain on one, a fresh local, what a factory
+such as `newBuilder()` makes), `receiver: "self"` when it is the caller's own.
+A builder method only ever called so touches a builder no other thread sees,
+and its fields' accesses do not count (`confined`). In Kotlin a name written
+alone as an argument is now read as the value it is, never a function
+(`append(host)` beside `fun host(h)`), and a named argument's label as no value.
+On okhttp the candidates go from 20 to 18; the rest of the builders are still
+reached through locals assigned from a factory, which the engine does not read.
+
+A write through a local that holds a new object is `fresh` in these
+languages too ([section 69](engine-rules.md#s69)): `new T(…)` in JavaScript,
+PHP and Scala, a literal, and in Python, Kotlin and Swift a call `T(…)` of a
+class of the same file or of a name in CapWords. A local used inside a
+closure written after it (in every language) is no longer fresh, since the
+closure can run once the object has been handed on. Ruby writes a field
+only through its own methods (`b.n = 1` calls `n=`), so nothing there is
+fresh. The candidates above did not change: okhttp's `HttpUrl.Builder`
+fields are written fresh in `newBuilder()`, and also through `this` in the
+builder's own methods, which a local cannot say.
 
 ### HTTP routes and requests
 
@@ -2824,12 +3115,21 @@ roadmap below, release B).
 What graphify does and the engine does not. None of it holds back the switch;
 each is a piece of work of its own:
 
-- **Languages:** Objective-C, Lua, Zig and Elixir (graphlore's extension
-  tables list them; the engine counts their files in `not_read`).
+- **Languages:** Zig and Objective-C++ (graphlore's extension tables list
+  them; the engine counts their files in `not_read`), Objective-C's global
+  method pool for an `id` receiver (since 0.5.87 its definitions, imports
+  and messages are read), and Lua's `dofile`
+  (since 0.5.87 Lua's and Elixir's definitions, imports and calls are
+  read). The next languages go by enterprise use: Objective-C, Dart,
+  Groovy, VB.NET, F#, Apex, PowerShell, Bash, Terraform/HCL, T-SQL, R and
+  COBOL, then Zig and the rest.
 - **What graphify does with an LLM:** semantic extraction of documents, papers
   and images (a native version would ask the host model by MCP sampling),
   `mode="deep"`'s inferred edges, sources added by URL (what `graphlore_add`
-  did until 0.9.0), rationale and concept nodes.
+  did until 0.9.0), concept nodes. (Rationale comments are read without a
+  model since engine 0.5.87, by their markers: "Comments that state a
+  reason" above. So are package manifests, Vue / Svelte / Astro components
+  and SQL schema files.)
 - **Where the engine has less than graphify** (the comparison above, last
   measured with engine 0.5.80; the C++ calls have moved since with 0.5.83's
   operators, constructors and overload ranking, and were not measured again): imports

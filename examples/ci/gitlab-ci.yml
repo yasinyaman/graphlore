@@ -1,0 +1,41 @@
+# graphlore on GitLab: a review note on each merge request, and the
+# repository's gate as a Code Quality report (shown in the merge request
+# widget on every tier). Copy these jobs into your .gitlab-ci.yml.
+#
+# The review note needs a token with the `api` scope (GitLab's job token may
+# read notes, not write them): a project access token in a masked CI/CD
+# variable named GRAPHLORE_FORGE_TOKEN. Without it the review is still written
+# to review.md and the job log; only the note is skipped, with a warning.
+#
+# `--post` and `graphlore check` are in the releases after 0.13.0: pin one
+# ("graphlore[engine]==X.Y.Z") once it is out.
+
+graphlore-review:
+  image: python:3.12
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: 0                      # the base commit's history
+  script:
+    - pip install "graphlore[engine]"
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - graphlore review --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+        --output review.md --post gitlab --fail-on cycle,layer
+  artifacts:
+    when: always
+    paths: [review.md]
+
+graphlore-check:
+  image: python:3.12
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - pip install "graphlore[engine]"
+    # findings already in .graphlore-baseline.json pass; a new one fails
+    - graphlore check --fail-on high --format codequality
+        --output graphlore-out/gl-code-quality-report.json
+  artifacts:
+    when: always
+    reports:
+      codequality: graphlore-out/gl-code-quality-report.json

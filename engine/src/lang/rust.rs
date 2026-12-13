@@ -303,6 +303,11 @@ impl LanguageModule for Rust {
         })
     }
 
+    fn may_disable(&self, src: &[u8]) -> bool {
+        // (both cfg forms `enabled` reads name a `feature`)
+        src.windows(b"feature".len()).any(|w| w == b"feature")
+    }
+
     fn needs_import(&self) -> bool {
         true
     }
@@ -486,5 +491,19 @@ impl LanguageModule for Rust {
         }
         regions.sort_unstable();
         regions
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A walk skips `enabled` only for a source no `cfg(feature …)` can be
+    /// in: both forms `enabled` reads name a `feature`.
+    #[test]
+    fn only_a_source_that_names_a_feature_may_disable_a_node() {
+        assert!(!Rust.may_disable(b"#[cfg(test)]\nfn f() {}\n"));
+        assert!(Rust.may_disable(b"#[cfg(feature = \"x\")]\nfn f() {}\n"));
+        assert!(Rust.may_disable(b"#[cfg(not(feature = \"x\"))]\nfn f() {}\n"));
     }
 }

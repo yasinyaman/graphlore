@@ -269,6 +269,12 @@ pub fn path_of(n: Node, src: &[u8]) -> Option<Vec<String>> {
             _ => {}
         }
     }
+    // Objective-C `[[Item alloc] init]`: what the message returns
+    if k == "message_expression" && crate::parse::current() == Some(crate::lang::Lang::ObjC) {
+        let mut p = crate::lang::objc::message_path(n, src)?;
+        p.push("()".into());
+        return Some(p);
+    }
     if SELF_KINDS.contains(&k) {
         if let Some(p) = kotlin_labeled(n, src, "self") {
             return Some(p);
@@ -1345,6 +1351,13 @@ fn stable_path(n: Node, src: &[u8]) -> Vec<String> {
 /// Type references in the signature of a callable or a field: parameters,
 /// result, the declared type.
 fn signature_types(def: Node, src: &[u8], out: &mut Vec<(Vec<String>, &'static str)>) {
+    // (Objective-C: an `@implementation`'s method is wrapped)
+    let def = match def.kind_str() {
+        "implementation_definition" => {
+            kids(def).into_iter().find(|c| c.kind_str() == "method_definition").unwrap_or(def)
+        }
+        _ => def,
+    };
     let mut cursor = def.walk();
     for (i, child) in def.children(&mut cursor).enumerate() {
         let field = def.field_name_for_child(i as u32);
@@ -1375,6 +1388,28 @@ fn signature_types(def: Node, src: &[u8], out: &mut Vec<(Vec<String>, &'static s
                         break;
                     }
                     stack.extend(kids(d));
+                }
+            }
+            // Objective-C `- (Item *)find:(Key *)k`: the first `method_type`
+            // is the result (`instancetype`: the receiver's own class), each
+            // `method_parameter`'s a parameter's type
+            None if crate::parse::current() == Some(crate::lang::Lang::ObjC)
+                && matches!(child.kind_str(), "method_type" | "method_parameter") =>
+            {
+                if child.kind_str() == "method_parameter" {
+                    for ty in kids(child).into_iter().filter(|c| c.kind_str() == "method_type") {
+                        types_in(ty, src, "parameter_type", out);
+                    }
+                } else if i == 1
+                    || def.child(i as u32 - 1).is_some_and(|p| matches!(p.kind_str(), "-" | "+"))
+                {
+                    if text(child, src).trim_matches(|c| c == '(' || c == ')').trim()
+                        == "instancetype"
+                    {
+                        out.push((vec!["self".into()], "return_type"));
+                    } else {
+                        types_in(child, src, "return_type", out);
+                    }
                 }
             }
             _ => match child.kind_str() {
@@ -1913,6 +1948,9 @@ fn is_cast(n: Node) -> bool {
 }
 
 fn value_type(v: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() == Some(crate::lang::Lang::Lua) {
+        return crate::lang::lua::value_type(v, src);
+    }
     // Swift `t.init()`: a value of the type t is
     if crate::parse::current() == Some(crate::lang::Lang::Swift)
         && v.kind_str() == "call_expression"
@@ -2320,11 +2358,48 @@ type Misread<'t> = (String, Vec<String>, Vec<Node<'t>>, Vec<Node<'t>>, Vec<Node<
 /// function has as a local or parameter, or `Random rnd(seed());` with a
 /// call where a type would be: a variable constructed from them, which the
 /// grammar reads as the declaration of a function.
+/// Python `type Alias = Inner` (3.12) and `Alias: TypeAlias = Inner`: the
+/// class named on the right, which the alias is (PEP 695, PEP 613), never
+/// the `TypeAlias` annotation.
+fn python_aliased(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Python) {
+        return None;
+    }
+    let right = node.by_field("right")?;
+    let right = if right.kind_str() == "type" { kids(right).into_iter().next()? } else { right };
+    matches!(right.kind_str(), "identifier" | "attribute").then(|| path_of(right, src)).flatten()
+}
+
+/// Go, Rust: a field or variable whose written type is a pointer, a
+/// reference or a container (`*Inner`, `&mut Inner`, `[]Inner`,
+/// `map[string]Inner`, a channel, a function, an interface): what is reached
+/// through it is not stored in it.
+fn written_indirect(node: Node) -> bool {
+    let lang = crate::parse::current();
+    if !matches!(lang, Some(crate::lang::Lang::Go | crate::lang::Lang::Rust)) {
+        return false;
+    }
+    let Some(t) = node.by_field("type") else { return false };
+    match lang {
+        Some(crate::lang::Lang::Go) => matches!(
+            t.kind_str(),
+            "pointer_type"
+                | "slice_type"
+                | "map_type"
+                | "channel_type"
+                | "function_type"
+                | "interface_type"
+        ),
+        _ => matches!(t.kind_str(), "reference_type" | "pointer_type"),
+    }
+}
+
 fn misread_variable<'t>(
     n: Node<'t>,
     src: &[u8],
     anc: &[Node],
     locals: &[Local],
+    function: &dyn Fn(&str) -> bool,
 ) -> Option<Misread<'t>> {
     if n.kind_str() != "declaration" || anc.last()?.kind_str() != "compound_statement" {
         return None;
@@ -2407,9 +2482,13 @@ fn misread_variable<'t>(
                 .collect::<Vec<String>>()
         })
         .unwrap_or_default();
+    // (`std::thread t(worker);`: a function of the file, and no type of its
+    // name, is no parameter's type either, [dcl.ambig.res])
     let known = |a: &Node| {
         let t = text(*a, src);
-        params_of.contains(&t) || locals.iter().any(|l| l.name == t && lo <= l.byte && l.byte < at)
+        params_of.contains(&t)
+            || locals.iter().any(|l| l.name == t && lo <= l.byte && l.byte < at)
+            || function(&t)
     };
     if !this_arg && !args.iter().all(known) {
         return None;
@@ -5954,45 +6033,88 @@ fn rust_variant_part_type<'t>(
         [owner, variant] => (*owner, Some(*variant)),
         _ => return None,
     };
-    let mut stack = vec![root];
-    while let Some(n) = stack.pop() {
-        if matches!(n.kind_str(), "enum_item" | "struct_item")
-            && n.by_field("name").is_some_and(|name| text(name, src) == type_name)
-        {
-            let fields = if let Some(variant) = variant {
-                kids(n).into_iter().find_map(|body| {
-                    (body.kind_str() == "enum_variant_list")
-                        .then(|| {
-                            kids(body).into_iter().find(|v| {
-                                v.kind_str() == "enum_variant"
-                                    && v.by_field("name")
-                                        .is_some_and(|name| text(name, src) == variant)
-                            })
-                        })
-                        .flatten()
+    let n = rust_type_decl(root, type_name, src)?;
+    let fields = if let Some(variant) = variant {
+        kids(n).into_iter().find_map(|body| {
+            (body.kind_str() == "enum_variant_list")
+                .then(|| {
+                    kids(body).into_iter().find(|v| {
+                        v.kind_str() == "enum_variant"
+                            && v.by_field("name").is_some_and(|name| text(name, src) == variant)
+                    })
                 })
+                .flatten()
+        })
+    } else {
+        Some(n)
+    }?;
+    let list =
+        kids(fields).into_iter().find(|c| c.kind_str() == "ordered_field_declaration_list")?;
+    kids(list)
+        .into_iter()
+        .filter_map(|c| {
+            if c.kind_str() == "field_declaration" {
+                c.by_field("type")
             } else {
-                Some(n)
-            }?;
-            let list = kids(fields)
-                .into_iter()
-                .find(|c| c.kind_str() == "ordered_field_declaration_list")?;
-            return kids(list)
-                .into_iter()
-                .filter_map(|c| {
-                    if c.kind_str() == "field_declaration" {
-                        c.by_field("type")
-                    } else {
-                        (matches!(c.kind_str(), "type_identifier" | "primitive_type")
-                            || c.kind_str().ends_with("_type"))
-                        .then_some(c)
+                (matches!(c.kind_str(), "type_identifier" | "primitive_type")
+                    || c.kind_str().ends_with("_type"))
+                .then_some(c)
+            }
+        })
+        .nth(i)
+}
+
+/// The first `enum` or `struct` named `name` under `root`, in the order a
+/// stack walk from `root` meets them (each node's children pushed in order,
+/// the last one popped first). A pattern asks it of every tuple-struct
+/// pattern, and a walk of the whole tree each time made a file of many
+/// patterns quadratic (engine/src/resolve/mod.rs: 4 s of its 6), so while
+/// `read_at` reads a tree, the walk is made once and its first node of each
+/// name kept (`TYPE_DECLS`).
+fn rust_type_decl<'t>(root: Node<'t>, name: &str, src: &[u8]) -> Option<Node<'t>> {
+    let walk = |found: &mut HashMap<String, (usize, usize, usize)>, only: Option<&str>| {
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            if matches!(n.kind_str(), "enum_item" | "struct_item") {
+                if let Some(named) = n.by_field("name") {
+                    let named = text(named, src);
+                    if only.is_none_or(|only| only == named) {
+                        found.entry(named).or_insert((n.start_byte(), n.end_byte(), n.id()));
+                        if only.is_some() {
+                            return;
+                        }
                     }
-                })
-                .nth(i);
+                }
+            }
+            stack.extend(kids(n));
         }
-        stack.extend(kids(n));
+    };
+    let at = TYPE_DECLS.with(|m| {
+        let mut m = m.borrow_mut();
+        let memo = m.as_mut()?;
+        let decls = memo.entry(root.id()).or_insert_with(|| {
+            let mut found = HashMap::new();
+            walk(&mut found, None);
+            found
+        });
+        Some(decls.get(name).copied())
+    });
+    let (start, end, id) = match at {
+        Some(at) => at?,
+        // (asked outside `read_at`: the walk for this name only)
+        None => {
+            let mut found = HashMap::new();
+            walk(&mut found, Some(name));
+            found.remove(name)?
+        }
+    };
+    // the node again, from its bytes: the smallest node over them, or one of
+    // its ancestors over the same bytes
+    let mut n = root.descendant_for_byte_range(start, end)?;
+    while n.id() != id {
+        n = n.parent().filter(|p| p.start_byte() == start && p.end_byte() == end)?;
     }
-    None
+    Some(n)
 }
 
 /// What a Rust pattern binds out of a value: `Some(p)` / `Ok(p)` is what the
@@ -6075,6 +6197,9 @@ fn held_by_pattern(
 fn locals_of(n: Node, src: &[u8], in_params: bool) -> Vec<(String, Vec<String>, bool, bool)> {
     let k = n.kind_str();
     let mut out = Vec::new();
+    if !in_params && crate::parse::current() == Some(crate::lang::Lang::Lua) {
+        return crate::lang::lua::locals_of(n, src);
+    }
     // C++ `catch (Repo& x) { … }`: the exception-declaration is a local of
     // the handler, whose block scope `is_scope` already bounds.
     if k == "catch_clause" && crate::parse::current() == Some(crate::lang::Lang::Cpp) {
@@ -7010,6 +7135,8 @@ pub fn import(n: Node, form: ImportForm, module: impl Into<String>) -> ImportFac
         scope: None,
         within: Vec::new(),
         require: false,
+        only: Vec::new(),
+        except: Vec::new(),
     }
 }
 
@@ -7029,6 +7156,30 @@ thread_local! {
     /// into a tree of their own, have a memo of their own.
     static ARG_MEMO: std::cell::RefCell<Option<HashMap<usize, crate::facts::Arg>>> =
         const { std::cell::RefCell::new(None) };
+    /// `rust_type_decl`'s first `enum` / `struct` of each name, by the id of
+    /// the root it was walked from: only while `read_at` reads one tree
+    /// (`TypeDeclMemo`), as `ARG_MEMO`.
+    static TYPE_DECLS: std::cell::RefCell<Option<TypeDecls>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Root id -> type name -> (start byte, end byte, node id).
+type TypeDecls = HashMap<usize, HashMap<String, (usize, usize, usize)>>;
+
+/// `TYPE_DECLS` for one tree, the outer tree's again once dropped.
+struct TypeDeclMemo(Option<TypeDecls>);
+
+impl TypeDeclMemo {
+    fn start() -> Self {
+        TypeDeclMemo(TYPE_DECLS.with(|m| m.borrow_mut().replace(HashMap::new())))
+    }
+}
+
+impl Drop for TypeDeclMemo {
+    fn drop(&mut self) {
+        let outer = self.0.take();
+        TYPE_DECLS.with(|m| *m.borrow_mut() = outer);
+    }
 }
 
 /// `ARG_MEMO` for one tree: a new one when made, the outer tree's again once
@@ -7163,6 +7314,7 @@ fn give_impl_params(imp: Node, params: &[(String, Option<Vec<String>>)], defs: &
 
 fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts, depth: usize) {
     let _memo = ArgMemo::start();
+    let _types = TypeDeclMemo::start();
     let rust = facts.lang == Some(crate::lang::Lang::Rust);
     let js_strict_file = facts.lang == Some(crate::lang::Lang::JavaScript) && js_strict(root, src);
     // Rust macro invocations, for the calls in their arguments
@@ -7240,7 +7392,15 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     };
     // `(span node, name node, kind, from state_defs)`
     let mut extras: Vec<(Node, Node, crate::facts::DefKind, bool)> = Vec::new();
+    // (Objective-C: each `@property`, whose accessors are added once the
+    // classes have their indexes)
+    let mut objc_props: Vec<Node> = Vec::new();
+    let mut objc_ivars: HashMap<usize, Vec<String>> = HashMap::new();
     let mut state = crate::state::State::new(m.assignment_declares());
+    let mut conc = crate::concurrency::Walk::default();
+    conc.types =
+        facts.defs.iter().filter(|d| d.kind.is_class_like()).map(|d| d.name.clone()).collect();
+    let reads_sync = crate::concurrency::reads(facts.lang);
     let mut resources: Vec<crate::resources::ResourceUse> = Vec::new();
     // `(node, depth)`; `anc` holds the ancestors of the node being visited
     let mut stack = vec![(root, 0usize)];
@@ -7290,8 +7450,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     let mut scope = 0usize;
     let mut declared: Option<(usize, usize)> = None;
     let mut value_nodes: HashMap<usize, Option<(usize, usize)>> = HashMap::new();
+    let gated = m.may_disable(src);
     while let Some((n, depth)) = stack.pop() {
-        if !m.enabled(n, src) {
+        if gated && !m.enabled(n, src) {
             continue;
         }
         for l in locals[stamped..].iter_mut().filter(|l| !l.field && l.until == 0) {
@@ -7537,6 +7698,22 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             }
         }
         facts.spec_includes.extend(m.spec_includes(n, src));
+        if facts.lang == Some(crate::lang::Lang::ObjC) {
+            match n.kind_str() {
+                "property_declaration" => objc_props.push(n),
+                "struct_declaration" => {
+                    if let Some(ty) = crate::lang::objc::declared_type(n, src) {
+                        objc_ivars.insert(n.start_byte(), ty);
+                    }
+                }
+                "compatibility_alias_declaration" => {
+                    if let Some(class) = n.by_field("alias") {
+                        objc_ivars.insert(n.start_byte(), vec![text(class, src)]);
+                    }
+                }
+                _ => {}
+            }
+        }
         if !by_node.contains_key(&n.id()) {
             if let Some((name, kind)) = m.extra_def(n, src) {
                 extras.push((n, name, kind, false));
@@ -7732,7 +7909,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                     facts.defs[di].wraps = Some(inner);
                     facts.defs[di].sealed = sealed;
                 }
-                facts.defs[di].plist = param_list(n, src);
+                facts.defs[di].plist = if facts.lang == Some(crate::lang::Lang::Elixir) {
+                    crate::lang::elixir::params(n, src)
+                } else {
+                    param_list(n, src)
+                };
                 facts.defs[di].params = u8::try_from(facts.defs[di].plist.len()).ok();
                 facts.defs[di].rust_mut_self = rust && rust_mutable_receiver(n, src);
                 if let Some(v) = body_value(n) {
@@ -7758,6 +7939,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             if rust {
                 facts.defs[di].rare_mut().where_bounds = rust_where_bounds(n, src);
                 facts.defs[di].rare_mut().scope_lines = rust_item_scope(n);
+            }
+            if facts.lang == Some(crate::lang::Lang::Lua) {
+                facts.defs[di].rare_mut().scope_bytes = crate::lang::lua::local_scope(n, src);
             }
             if facts.lang == Some(crate::lang::Lang::Kotlin) {
                 facts.defs[di].rare_mut().scope_lines = kotlin_local_scope(n);
@@ -7937,6 +8121,47 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                         }
                     })
                     .flatten();
+                // Objective-C `- (void)add:(Item *)it to:(Cart *)c`: each
+                // `method_parameter` is a local of the type it writes
+                if facts.lang == Some(crate::lang::Lang::ObjC) {
+                    let method = match n.kind_str() {
+                        "implementation_definition" => {
+                            kids(n).into_iter().find(|c| c.kind_str() == "method_definition")
+                        }
+                        "method_definition" | "method_declaration" => Some(n),
+                        _ => None,
+                    };
+                    let params = method.map(kids).unwrap_or_default();
+                    for p in params.into_iter().filter(|c| c.kind_str() == "method_parameter") {
+                        let Some(name) =
+                            kids(p).into_iter().rev().find(|c| c.kind_str() == "identifier")
+                        else {
+                            continue;
+                        };
+                        let mut written = Vec::new();
+                        if let Some(ty) =
+                            kids(p).into_iter().find(|c| c.kind_str() == "method_type")
+                        {
+                            types_in(ty, src, "parameter_type", &mut written);
+                        }
+                        locals.push(Local {
+                            name: text(name, src),
+                            path: written.into_iter().next().map(|(p, _)| p).unwrap_or_default(),
+                            declared: true,
+                            field: false,
+                            assigned: false,
+                            value_args: Vec::new(),
+                            sealed: false,
+                            keyed: false,
+                            from_def: Some(di),
+                            byte: n.start_byte(),
+                            until: 0,
+                            scope: 0,
+                            after: 0,
+                            rare: None,
+                        });
+                    }
+                }
                 if let Some((lam, up)) = lambda {
                     pstack.clear();
                     let types = java_lambda_types(&up, lam, src).unwrap_or_default();
@@ -9168,6 +9393,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             // still sees the declaration before it, `let r = r.clone();`)
             let declared_at =
                 if n.kind_str() == "let_declaration" { n.end_byte() } else { n.start_byte() };
+            // (Lua: a `for`'s variables are names of its body; its
+            // expression list is read before they exist, §3.3.5)
+            let declared_at = match n.by_field("body") {
+                Some(body)
+                    if n.kind_str() == "for_statement"
+                        && facts.lang == Some(crate::lang::Lang::Lua) =>
+                {
+                    body.start_byte()
+                }
+                _ => declared_at,
+            };
             for (name, mut path, declared, field) in
                 locals_of(n, src, false).into_iter().filter(|_| !taken_apart)
             {
@@ -9889,10 +10125,35 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // reads and writes of variables, fields and constants, and of what
         // lies outside the program (environment, files, tables, events)
         state.visit(n, src, &anc, &facts.defs);
+        if reads_sync {
+            conc.visit(n, src, &anc, facts.lang);
+        }
         crate::resources::visit(n, src, facts.lang, &anc, &mut resources);
-        if let Some(extra) = m.refs_of(n, src) {
+        // (Objective-C dot syntax: a message, which the assignment around
+        // it makes the setter's)
+        let objc = facts.lang == Some(crate::lang::Lang::ObjC);
+        let extra = if objc && n.kind_str() == "field_expression" {
+            crate::lang::objc::dot_refs(n, anc.last().copied(), src)
+        } else if objc && n.kind_str() == "subscript_expression" {
+            // (`obj[i]`: a message, whose selector the index's type picks)
+            let keyed = n.by_field("index").and_then(|i| objc_keyed_index(i, src, &locals));
+            Some(keyed.map_or_else(Vec::new, |k| {
+                crate::lang::objc::subscript_refs(n, anc.last().copied(), src, k)
+            }))
+        } else {
+            m.refs_of(n, src)
+        };
+        if let Some(extra) = extra {
             for (kind, path, context) in extra {
+                let at = refs.len();
                 push(&mut refs, n, kind, path, context, None);
+                // (Elixir: a function is its name and its arity, which a
+                // call passes and a capture writes)
+                if facts.lang == Some(crate::lang::Lang::Elixir) {
+                    if let Some(r) = refs.get_mut(at) {
+                        r.args = crate::lang::elixir::arity(n, src);
+                    }
+                }
             }
         } else if anc.last().is_some_and(|p| p.kind_str() == "decorator") {
             // the decorator expression itself is the definition's decorator
@@ -10013,6 +10274,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                                 || d.kind == crate::facts::DefKind::TypeAlias)
                                     })
                                 });
+                            // (Kotlin: a name written alone is a value, never
+                            // a function, which is `::f`)
+                            let kotlin = crate::parse::current() == Some(crate::lang::Lang::Kotlin);
                             push(
                                 &mut refs,
                                 a,
@@ -10024,7 +10288,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     RefKind::Indirect
                                 },
                                 vec![text(a, src)],
-                                "argument",
+                                if kotlin { "value" } else { "argument" },
                                 None,
                             );
                         }
@@ -10062,7 +10326,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             // (Python `f(b=2)`: `b` names a parameter, no value)
                             let keyword = (a.kind_str() == "keyword_argument")
                                 .then(|| a.by_field("name").map(|x| x.id()))
-                                .flatten();
+                                .flatten()
+                                // (Kotlin `HttpUrl(scheme = s)`: the same)
+                                .or_else(|| {
+                                    (a.kind_str() == "value_argument"
+                                        && ctx_kids.get(1).is_some_and(|c| c.kind_str() == "="))
+                                    .then(|| ctx_kids.first().map(|x| x.id()))
+                                    .flatten()
+                                });
                             st.extend(ctx_kids.into_iter().filter(|c| {
                                 !matches!(c.kind_str(), "lambda" | "arrow_function")
                                     && Some(c.id()) != keyword
@@ -10695,8 +10966,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 }
             }
         }
-        if matches!(facts.lang, Some(crate::lang::Lang::C | crate::lang::Lang::Cpp))
-            && matches!(n.kind_str(), "type_definition" | "alias_declaration")
+        if matches!(
+            facts.lang,
+            Some(crate::lang::Lang::C | crate::lang::Lang::Cpp | crate::lang::Lang::ObjC)
+        ) && matches!(n.kind_str(), "type_definition" | "alias_declaration")
         {
             if let Some(t) = n.by_field("type") {
                 let (lo, hi) = (n.start_byte(), n.end_byte());
@@ -10731,7 +11004,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // (a local hides a type of its name)
         if facts.lang == Some(crate::lang::Lang::Cpp) {
             if let Some((name, ty, args, calls, qualified, this_arg)) =
-                misread_variable(n, src, &anc, &locals)
+                misread_variable(n, src, &anc, &locals, &|t: &str| {
+                    let mut f = false;
+                    for d in facts.defs.iter().filter(|d| d.parent.is_none() && d.name == t) {
+                        if d.kind.is_class_like() || d.kind == crate::facts::DefKind::TypeAlias {
+                            return false;
+                        }
+                        f |= d.kind.is_callable();
+                    }
+                    f
+                })
             {
                 let (lo, hi) = (n.start_byte(), n.end_byte());
                 for d in facts.defs.iter_mut() {
@@ -10858,6 +11140,13 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     }
     let before_extras = facts.defs.len();
     add_extras(&mut facts.defs, &extras, m, src);
+    if facts.lang == Some(crate::lang::Lang::ObjC) {
+        for (node, path, di) in
+            objc_accessors(&mut facts.defs, &objc_props, &objc_ivars, before_extras, src)
+        {
+            push(&mut refs, node, RefKind::Type, path, "return_type", Some(di));
+        }
+    }
     // A Kotlin property's annotations (`@Tag val item`, `@get:Tag`): read
     // once the property has its index
     if facts.lang == Some(crate::lang::Lang::Kotlin) {
@@ -10958,6 +11247,52 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     }
     bind_closure_params(&closures, &mut refs, &mut locals);
     facts.receivers = bind_receivers(&receivers, &mut refs);
+    // what runs on another thread, under a lock or in unsafe code, and the
+    // synchronization each state's declaration writes
+    if reads_sync {
+        // (a callable whose closure parameter runs under its own lock)
+        for from in conc.closure_lockers() {
+            if let Some(d) = facts
+                .defs
+                .iter_mut()
+                .filter(|d| d.kind.is_callable() && d.start_byte <= from && from < d.end_byte)
+                .max_by_key(|d| d.start_byte)
+            {
+                d.rare_mut().locks_closure = true;
+            }
+        }
+        // (a callable that gives back only new objects)
+        for from in conc.returns_new() {
+            if let Some(d) = facts
+                .defs
+                .iter_mut()
+                .filter(|d| d.kind.is_callable() && d.start_byte <= from && from < d.end_byte)
+                .max_by_key(|d| d.start_byte)
+            {
+                d.rare_mut().returns_new = true;
+            }
+        }
+        facts.closure_args = conc.closure_args;
+        facts.sync_ranges = conc.ranges;
+        for d in facts.defs.iter_mut().filter(|d| d.kind.is_state()) {
+            let Some(node) = root.descendant_for_byte_range(d.start_byte, d.end_byte) else {
+                continue;
+            };
+            let (sync, guarded) =
+                crate::concurrency::sync_of(crate::concurrency::declaration_of(node), src);
+            // (a Swift actor's property: isolated, one task at a time)
+            let sync = sync.or_else(|| {
+                (facts.lang == Some(crate::lang::Lang::Swift)
+                    && crate::concurrency::actor_isolated(node, src))
+                .then_some("actor")
+            });
+            if sync.is_some() || guarded.is_some() {
+                let r = d.rare_mut();
+                r.sync = sync.map(str::to_string);
+                r.guarded_by = guarded;
+            }
+        }
+    }
     // the innermost definition around each use (a sweep: defs are in source
     // pre-order, so a stack of open ranges is the chain of ancestors)
     assign_defs(&facts.defs, &mut refs);
@@ -11041,8 +11376,11 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             && (a.field || b.field || b.assigned || a.until == b.until)
             && !(go_blocks && a.scope != 0 && b.scope != 0 && a.scope != b.scope)
     });
+    // (Elixir's `alias`, `import`, `require` and `use` are expanded where
+    // the module is compiled, a function's own included: none runs later)
+    let compiled = facts.lang == Some(crate::lang::Lang::Elixir);
     for imp in imports.iter_mut() {
-        if imp.runs == Runs::ModuleLevel && inside_callable(&facts.defs, imp.byte) {
+        if !compiled && imp.runs == Runs::ModuleLevel && inside_callable(&facts.defs, imp.byte) {
             imp.runs = Runs::Deferred;
         }
     }
@@ -16302,6 +16640,139 @@ pub(crate) fn is_extern(n: Node, src: &[u8]) -> bool {
     kids(n).iter().any(|c| c.kind_str() == "storage_class_specifier" && text(*c, src) == "extern")
 }
 
+/// Objective-C: the accessor methods each `@property` declares, methods of
+/// the class (or category, or protocol) it is written in, the getter's
+/// result the property's type; and the type each instance variable is
+/// declared with.
+/// Objective-C `obj[index]`: whether the index is an object (dictionary-style
+/// subscripting, `objectForKeyedSubscript:`) or an integer (array-style,
+/// `objectAtIndexedSubscript:`), clang's BuildObjCSubscriptExpression. A name
+/// is an object when it is declared with a type of a name (`Obj *k`, `id k`);
+/// one declared otherwise, or not among the locals, is taken for an integer.
+/// None where the expression does not say.
+fn objc_keyed_index(i: Node, src: &[u8], locals: &[Local]) -> Option<bool> {
+    match i.kind_str() {
+        "number_literal" | "char_literal" | "binary_expression" | "unary_expression"
+        | "sizeof_expression" | "update_expression" | "true" | "false" => Some(false),
+        "string_literal"
+        | "concatenated_string"
+        | "at_expression"
+        | "array_literal"
+        | "dictionary_literal"
+        | "message_expression"
+        | "selector_expression"
+        | "self" => Some(true),
+        "parenthesized_expression" => kids(i)
+            .into_iter()
+            .find(|c| c.is_named())
+            .and_then(|c| objc_keyed_index(c, src, locals)),
+        "identifier" => {
+            let name = text(i, src);
+            let local = locals.iter().rev().find(|l| {
+                l.name == name
+                    && l.byte <= i.start_byte()
+                    && (l.until == 0 || i.start_byte() < l.until)
+            });
+            Some(local.is_some_and(|l| l.declared && !l.path.is_empty()))
+        }
+        _ => None,
+    }
+}
+
+fn objc_accessors<'t>(
+    defs: &mut Vec<Def>,
+    props: &[Node<'t>],
+    ivar_types: &HashMap<usize, Vec<String>>,
+    extras_from: usize,
+    src: &[u8],
+) -> Vec<(Node<'t>, Vec<String>, usize)> {
+    // (an instance variable's type: its `struct_declaration` writes it as
+    // no field; and the class a `@compatibility_alias` names)
+    for d in defs.iter_mut().skip(extras_from) {
+        if matches!(d.kind, crate::facts::DefKind::Property | crate::facts::DefKind::TypeAlias)
+            && d.declared_type.is_none()
+        {
+            d.declared_type = ivar_types.get(&d.start_byte).cloned();
+        }
+    }
+    let mut types = Vec::new();
+    for node in props {
+        let b = node.start_byte();
+        let Some(parent) = defs
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| {
+                d.start_byte <= b
+                    && b < d.end_byte
+                    && (d.kind.is_class_like() || d.kind == crate::facts::DefKind::Extension)
+            })
+            .max_by_key(|(_, d)| d.start_byte)
+            .map(|(i, _)| i)
+        else {
+            continue;
+        };
+        let ty = crate::lang::objc::declared_type(*node, src);
+        let qual = defs[parent].qualname.clone();
+        let mut synthesized = Vec::new();
+        for (name_node, acc) in crate::lang::objc::accessors(*node, src) {
+            let di = defs.len();
+            let rare = crate::facts::DefRare {
+                property: Some(text(name_node, src)),
+                ..Default::default()
+            };
+            defs.push(Def {
+                rare: rare.boxed(),
+                name: acc.name.clone(),
+                qualname: format!("{qual}.{}", acc.name),
+                kind: crate::facts::DefKind::Method,
+                parent: Some(parent),
+                is_static: acc.class,
+                extra: true,
+                decl_only: true,
+                def_line: line(*node),
+                region_start: line(*node),
+                end_line: line(*node) + node.end_position().row as u32
+                    - node.start_position().row as u32,
+                params: Some(u8::from(acc.setter)),
+                node_id: node.id(),
+                start_byte: node.start_byte(),
+                end_byte: node.end_byte(),
+                ..Default::default()
+            });
+            if !acc.setter {
+                if let Some(t) = &ty {
+                    types.push((*node, t.clone(), di));
+                }
+                // (and the instance variable it is backed by, `_level`)
+                if !acc.class && defs[parent].kind != crate::facts::DefKind::Interface {
+                    synthesized.push(format!("_{}", text(name_node, src)));
+                }
+            }
+        }
+        for ivar in synthesized {
+            if defs.iter().any(|d| d.parent == Some(parent) && d.name == ivar) {
+                continue;
+            }
+            defs.push(Def {
+                qualname: format!("{qual}.{ivar}"),
+                name: ivar,
+                kind: crate::facts::DefKind::Property,
+                parent: Some(parent),
+                extra: true,
+                def_line: line(*node),
+                region_start: line(*node),
+                end_line: line(*node),
+                declared_type: ty.clone(),
+                node_id: node.id(),
+                start_byte: node.start_byte(),
+                end_byte: node.end_byte(),
+                ..Default::default()
+            });
+        }
+    }
+    types
+}
+
 fn add_extras(
     defs: &mut Vec<Def>,
     extras: &[(Node, Node, crate::facts::DefKind, bool)],
@@ -16478,7 +16949,13 @@ fn add_extras(
             decl_only: *state && is_extern(*node, src),
             container: crate::state::holds_container(*node, src),
             value_path: state_value_path(*node, src),
-            declared_type: if inline.is_some() { None } else { written_type(*node, src) },
+            declared_type: if inline.is_some() {
+                None
+            } else if *kind == crate::facts::DefKind::TypeAlias {
+                python_aliased(*node, src).or_else(|| written_type(*node, src))
+            } else {
+                written_type(*node, src)
+            },
             written_head: written_head(*node, src),
             wraps: written_sealed(*node, src).then(|| written_type(*node, src)).flatten(),
             sealed: written_sealed(*node, src),
@@ -16505,17 +16982,22 @@ fn add_extras(
             start_byte: node.start_byte(),
             end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
             rare: DefRare {
+                indirect: *state && written_indirect(*node),
+                locks_closure: false,
+                returns_new: false,
                 owner_targs: Vec::new(),
                 owner,
                 object: None,
                 table: crate::resources::declared_table(*node, src, None, ""),
                 value: state_value(*node, src),
                 alias_args: Vec::new(),
+                property: None,
                 elem: written_elem(*node, src),
                 key: written_key(*node, src),
                 returned_parts: Vec::new(),
                 returned_members: Vec::new(),
                 scope_lines,
+                scope_bytes: None,
                 targs: written_targs(*node, src),
                 targ_elems: written_targ_elems(*node, src),
                 base_targs: Vec::new(),
@@ -16537,6 +17019,8 @@ fn add_extras(
                 type_bounds_all: Vec::new(),
                 type_defaults: Vec::new(),
                 where_bounds: Vec::new(),
+                sync: None,
+                guarded_by: None,
             }
             .boxed(),
         });
@@ -16648,4 +17132,44 @@ fn swift_init_call(n: Node, src: &[u8]) -> Option<Vec<String>> {
     p.pop();
     p.push(UNKNOWN.into());
     Some(p)
+}
+
+#[cfg(test)]
+mod type_decl_tests {
+    use super::*;
+
+    /// `rust_type_decl` finds, for each name, the node the walk of the whole
+    /// tree it replaced found first, whether `read_at`'s memo holds the walk
+    /// or the name is looked up alone; a name declared twice keeps the first
+    /// one that walk met, and a name nowhere is none.
+    #[test]
+    fn the_memo_finds_what_the_walk_found() {
+        let src = b"mod a { pub enum E { X(u8) } pub struct S(u8); }\n\
+                    enum E { X(String), Y(i32, bool) }\n\
+                    struct S(i64);\n\
+                    fn f() { struct Inner(u16); }\n";
+        let tree = crate::parse::parse(crate::lang::Lang::Rust, src, None).unwrap();
+        let root = tree.root_node();
+        let walked = |name: &str| {
+            let mut stack = vec![root];
+            while let Some(n) = stack.pop() {
+                if matches!(n.kind_str(), "enum_item" | "struct_item")
+                    && n.by_field("name").is_some_and(|m| text(m, src) == name)
+                {
+                    return Some(n.id());
+                }
+                stack.extend(kids(n));
+            }
+            None
+        };
+        for name in ["E", "S", "Inner", "Missing"] {
+            let alone = rust_type_decl(root, name, src).map(|n| n.id());
+            let _memo = TypeDeclMemo::start();
+            let memo = rust_type_decl(root, name, src).map(|n| n.id());
+            let again = rust_type_decl(root, name, src).map(|n| n.id());
+            assert_eq!(alone, walked(name), "{name}");
+            assert_eq!((memo, again), (alone, alone), "{name}");
+        }
+        assert!(walked("Missing").is_none() && walked("E").is_some());
+    }
 }

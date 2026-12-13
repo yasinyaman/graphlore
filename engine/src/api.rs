@@ -123,7 +123,16 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
                     out.record(root, root, &[rest.to_string()], "::");
                 }
             }
-            Lang::C | Lang::Cpp => {
+            // (`@import UIKit.UIView;`: the framework `UIKit`, its module `UIView`)
+            Lang::ObjC if import.system && crate::lang::objc::is_module_name(module) => {
+                match module.split_once('.') {
+                    Some((top, rest)) => out.record(top, top, &[rest.to_string()], "."),
+                    None => {
+                        out.packages.insert(module.to_string());
+                    }
+                }
+            }
+            Lang::C | Lang::Cpp | Lang::ObjC => {
                 if !import.system {
                     continue;
                 }
@@ -169,6 +178,49 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
                 }
             }
             Lang::Swift => out.dotted(module, false, "."),
+            Lang::Elixir => {
+                // `alias Ecto.Changeset`, `import Ecto.Query, only: [from: 2]`:
+                // the package is the module's first segment (a dependency's
+                // modules live under its own: Ecto, Phoenix, Jason); whether
+                // it is the project's own is graphlore's to say
+                let package = module.split('.').next().unwrap_or(module);
+                if package.is_empty() {
+                    continue;
+                }
+                if module == package {
+                    out.packages.insert(package.to_string());
+                } else {
+                    out.record(package, package, &[module[package.len() + 1..].to_string()], ".");
+                }
+                for (name, _) in &import.names {
+                    out.record(package, module, std::slice::from_ref(name), ".");
+                }
+                if let Some(alias) = &import.alias {
+                    aliases.insert(alias.clone(), module.to_string());
+                }
+            }
+            Lang::Lua => {
+                // `require("socket.http")`: the package is the first segment;
+                // whether it is the project's own is graphlore's to say
+                let package = module.split('.').next().unwrap_or(module);
+                if package.is_empty() {
+                    continue;
+                }
+                match module.strip_prefix(package).map(|r| r.trim_start_matches('.')) {
+                    Some(rest) if !rest.is_empty() => {
+                        out.record(package, package, &[rest.to_string()], ".")
+                    }
+                    _ => {
+                        out.packages.insert(package.to_string());
+                    }
+                }
+                for (name, _) in &import.names {
+                    out.record(package, module, std::slice::from_ref(name), ".");
+                }
+                if let Some(alias) = &import.alias {
+                    aliases.insert(alias.clone(), module.to_string());
+                }
+            }
             _ => {
                 // Java, Kotlin and Scala imports are already split into their
                 // module and imported names.
@@ -184,7 +236,7 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
         }
     }
 
-    if matches!(lang, Lang::JavaScript | Lang::TypeScript | Lang::Tsx | Lang::Go) {
+    if matches!(lang, Lang::JavaScript | Lang::TypeScript | Lang::Tsx | Lang::Go | Lang::Lua) {
         let sep = ".";
         for reference in &facts.refs {
             let Some((head, chain)) = reference.path.split_first() else { continue };
@@ -197,7 +249,11 @@ pub fn from_facts(facts: &FileFacts) -> ApiUses {
             if chain.is_empty() {
                 continue;
             }
-            let package = if lang == Lang::Go { module.clone() } else { js_package(module) };
+            let package = match lang {
+                Lang::Go => module.clone(),
+                Lang::Lua => module.split('.').next().unwrap_or(module).to_string(),
+                _ => js_package(module),
+            };
             out.record(&package, module, &chain, sep);
         }
     }
@@ -210,6 +266,49 @@ mod tests {
 
     fn read(src: &str, rel: &str) -> ApiUses {
         from_facts(&crate::file_facts(src.as_bytes(), rel))
+    }
+
+    #[test]
+    fn objective_c_imports_name_their_framework() {
+        let uses = read(
+            "#import <Foundation/Foundation.h>\n#import \"Cart.h\"\n\
+             @import UIKit.UIView;\n@import AFNetworking;\n@implementation I\n@end\n",
+            "I.m",
+        );
+        assert!(uses.packages.contains("Foundation"), "{:?}", uses.packages);
+        assert!(uses.packages.contains("UIKit"), "{:?}", uses.packages);
+        assert!(uses.packages.contains("AFNetworking"), "{:?}", uses.packages);
+        // (a quoted header is the project's, no package)
+        assert!(!uses.packages.iter().any(|p| p.contains("Cart")), "{:?}", uses.packages);
+    }
+
+    #[test]
+    fn elixir_directives_name_their_first_segment() {
+        let ex = read(
+            "defmodule MyApp.Web do\n  alias Ecto.Changeset\n  import Ecto.Query, only: [from: 2]\n  use Phoenix.Controller\n  require Logger\nend\n",
+            "lib/web.ex",
+        );
+        assert_eq!(ex.packages, BTreeSet::from(["Ecto".into(), "Logger".into(), "Phoenix".into()]));
+        assert!(ex.paths["Ecto"].contains("Ecto.Changeset"));
+        assert!(ex.paths["Ecto"].contains("Ecto.Query.from"));
+        assert!(ex.paths["Phoenix"].contains("Phoenix.Controller"));
+        assert!(ex.symbols["Ecto"].contains("from"));
+    }
+
+    #[test]
+    fn lua_requires_name_their_first_segment() {
+        let lua = read(
+            "local http = require(\"socket.http\")\nlocal json = require \"cjson\"\nlocal enc = require(\"dkjson\").encode\nhttp.request(\"u\")\njson.decode(\"{}\")\n",
+            "a.lua",
+        );
+        assert_eq!(
+            lua.packages,
+            BTreeSet::from(["cjson".into(), "dkjson".into(), "socket".into()])
+        );
+        assert!(lua.paths["socket"].contains("socket.http"));
+        assert!(lua.symbols["dkjson"].contains("encode"));
+        // (a use through the bound name, `http.request(…)`, is read once
+        // Lua's references carry their paths)
     }
 
     #[test]

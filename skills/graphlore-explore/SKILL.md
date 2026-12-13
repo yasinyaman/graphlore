@@ -154,14 +154,17 @@ issues — gauge how much to trust the graph).
   `graphlore_tests_for` walks only the edges the extractor resolved, for when
   you need proof rather than candidates.
 - **A compiler's answer, when the project has one.** With a SCIP index
-  (`index.scip` at the project root or in `graphlore-out/`, written by
-  `scip-python`, `scip-typescript`, `scip-go`, `rust-analyzer scip` and others;
-  `GRAPHLORE_SCIP` names another file) the graph's edges come back confirmed,
+  (`index.scip` at the project root or in `graphlore-out/`, or the indexes
+  `graphlore scip --run` writes to `graphlore-out/scip/`; `GRAPHLORE_SCIP`
+  names another file) the graph's edges come back confirmed,
   added or contradicted. `graphlore_node_details` then carries `scip` (the
   symbol's kind, signature, documentation, what it implements),
   `graphlore_package_apis` a `precise` section (each package with its version)
   and `graphlore_freshness` says which files changed after the index was
-  written (`scip.stale_files`). No index: nothing changes.
+  written (`scip.stale_files`). No index: nothing changes, and
+  `graphlore_validate` says so (`scip_hint`). `graphlore scip` is a command
+  for the user, not a tool: it names each build unit's indexer, and `--run`
+  runs the project's build, so suggest it rather than run it.
 - **Hub functions:** `graphlore_impact` and `graphlore_subgraph` list production
   callers before tests and say how many rows a budget dropped; `scope="-tests"`
   removes test code from the walk altogether.
@@ -201,6 +204,8 @@ the middle layer between the map and full code — and
 those nodes' source, token-capped. A
 definition over 8,000 tokens comes back cut (`cut` says which lines of how
 many): list its members with `graphlore_skeleton` and fetch the one you need.
+A document heading's node fetches as the section it opens, subsections
+included: read a part of a long README or design doc without opening it.
 
 ## Task recipes
 
@@ -256,6 +261,15 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   variables, files or tables it writes (`state_nodes_skipped` says when that
   matters), and `graphlore_node_details("<node>")` lists them under
   `shared_with`.
+- **"Where does a value written here end up?"** →
+  `graphlore_impact("<node>", relations="dataflow")`: the variables, fields,
+  files or tables it writes, the code that reads them, what that code writes,
+  and on, each row with its `access` (and `concurrent` / `locked` / `fresh` on
+  a native graph); `direction="dependencies"` gives where what it reads comes
+  from. By field, not by object, and not through parameters or return values:
+  a reader may pass the value to its callers (`graphlore_impact("<reader>")`).
+  A field most of the project reads (a string's length, a logger) is listed
+  but not walked past (`not_walked_past`); start from it to walk it.
 - **"Who calls this endpoint?"** → `graphlore_routes(pattern="/users")`
   gives each route's full path, handler and `callers` (the frontend or client
   code whose requests reach it), and `graphlore_impact("<handler>")` walks from
@@ -277,11 +291,25 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   violations written on a changed line; `--fail-on cycle,layer,untested` makes
   it exit 1, which is how a CI job or the project's GitHub Action gates a pull
   request.
+- **The open pull requests** → `graphlore_prs()` (full toolset; it needs the
+  `gh` CLI and the network) — each open PR's checks, review and the files that
+  depend on its changed files; `conflicts=True` names the PRs that touch or
+  reach the same files, `number=N` one PR in full. It reads the PR's files on
+  the graph built here, not its diff.
 - **A workspace of several repositories** (`graphlore_overview()` lists them
   under `workspace`) → `scope="<repo>"` narrows a tool to one repository;
   `cross_repo_edges` counts what crosses between them (`http_calls`, imports),
   and `graphlore_impact` follows a change into the repositories that call it.
   `graphlore_diff(repo="<repo>")` takes that repository's own refs.
+- **"Could this race?"** (every language read; JavaScript and PHP share no memory) → `graphlore_race_candidates()`:
+  state written somewhere, touched from a goroutine, thread, task or web
+  handler, and not always under a lock, strongest first, each site with how
+  it was reached (`via`); a lock held by every caller counts (`caller_locked`),
+  and a builder's fields, set only on a builder just made, do not (`confined`).
+  Leads, not findings: confirm with `go test -race`,
+  ThreadSanitizer or by reading. `graphlore_neighbors("<state>")` shows its
+  `reads` / `writes` edges with their `concurrent`, `locked`, `unsafe` and
+  `fresh` keys.
 - **Hunting duplication** → `graphlore_same_names()` and the `identical_bodies`
   tier of `graphlore_duplication_scan()` first (both exact, no model), then the
   scan's similarity `pairs` — definitions that are similar but structurally

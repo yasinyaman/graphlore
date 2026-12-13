@@ -276,6 +276,50 @@ _SNIPPETS = {
     "Util.kt": "internal external interface RegExpMatch {\n  val index: Int\n}\n\n"
                "internal external class RegExp(pattern: String) : JsAny {\n"
                "  fun exec(str: String): RegExpMatch?\n}\n",
+    # Lua: named, dotted and `:` functions, a local bound function, a nested
+    # one, and a doc comment above; a field assigned a function is no definition
+    "mod.lua": "local M = {}\n\n--- Doubles.\nlocal function helper(x)\n  return x * 2\nend\n\n"
+               "function M.add(a, b)\n  return helper(a) + b\nend\n\n"
+               "function M:method(y)\n  return self.v + y\nend\n\n"
+               "M.mul = function(a, b) return a * b end\n"
+               "local square = function(n) return n * n end\n\n"
+               "function outer()\n  local inner = function() return 1 end\n"
+               "  return inner()\nend\n\nreturn M\n",
+    # Elixir: definitions are macro calls; a module nested under another, a
+    # function's clauses, a guard, `@doc` / `@spec` / a comment above, a
+    # one-line `do:`, a protocol and its `defimpl … for:`; a definer whose
+    # head is no name (`def unquote(n)()`) defines nothing
+    "accounts.ex": "defmodule MyApp.Accounts do\n  @moduledoc \"Accounts.\"\n"
+                   "  alias MyApp.Repo\n\n  @doc \"Gets a user.\"\n  @spec get(integer) :: map\n"
+                   "  def get(id), do: Repo.get(User, id)\n\n  # the base case\n"
+                   "  def count([]), do: 0\n  def count([_ | t]) do\n    1 + count(t)\n  end\n\n"
+                   "  defp check(x) when is_map(x) do\n    x\n  end\n\n"
+                   "  defmacro mac(a), do: a\n  defdelegate fetch(id), to: Repo\n"
+                   "  def unquote(:dyn)(), do: 1\n\n"
+                   "  defmodule Inner do\n    def run, do: :ok\n  end\nend\n\n"
+                   "defprotocol Size do\n  def size(data)\nend\n\n"
+                   "defimpl Size, for: Map do\n  def size(m), do: map_size(m)\nend\n",
+    # Objective-C: a header (`@interface` makes a `.h` Objective-C), a macro
+    # line around it, forward declarations, instance variables and a property
+    # (none a span), a method by its selector with a macro after it, a class
+    # method, a category, a protocol; the implementation's methods with the
+    # comment above them, a selector with an unnamed part, a block bound to a
+    # local, a C function and a function-pointer variable (no function)
+    "Cart.h": "NS_ASSUME_NONNULL_BEGIN\n@class Item;\n@protocol Pricing;\n\n"
+              "// A cart.\n@interface Cart : NSObject {\n  int _count;\n}\n"
+              "@property (nonatomic, strong) NSArray *items;\n"
+              "- (instancetype)init NS_DESIGNATED_INITIALIZER;\n"
+              "- (void)addItem:(id)item;\n+ (instancetype)cart;\n@end\n\n"
+              "@interface Cart (Totals)\n- (double)total;\n@end\n\n"
+              "@protocol Pricing <NSObject>\n- (double)priceOf:(id)i withTax:(BOOL)t;\n"
+              "@optional\n- (void)reset;\n@end\nNS_ASSUME_NONNULL_END\n",
+    "Cart.m": "#import \"Cart.h\"\n\n@interface Cart ()\n@property int secret;\n@end\n\n"
+              "@implementation Cart\n@synthesize items = _items;\n/// Adds an item.\n"
+              "- (void)addItem:(id)item {\n  [self.items addObject:item];\n}\n"
+              "+ (instancetype)cart { return [[Cart alloc] init]; }\n"
+              "- (void)foo:(int)a :(int)b {\n"
+              "  void (^block)(void) = ^{ [self reset]; };\n}\n@end\n\n"
+              "static int (*hook)(int);\nstatic int helper(int x) { return x + 1; }\n",
     "cart.rb": (FIXTURES / "polyglot" / "lib" / "shop" / "cart.rb").read_text(encoding="utf-8"),
     "Stack.php": (FIXTURES / "polyglot" / "php" / "src" / "Stack.php").read_text(encoding="utf-8"),
     # annotations inside a definition's node: its line is the one it is written on
@@ -290,6 +334,18 @@ _SNIPPETS = {
                       "  #[Attr]\n  public function f() {}\n}\n",
     "Annotated.swift": "@available(iOS 13, *)\n@MainActor\nclass A {\n  @objc\n  func f() {}\n}\n",
     "Annotated.scala": "@deprecated(\"x\")\n@inline\nclass A {\n  @inline\n  def f() = 1\n}\n",
+    # single-file components: the scripts alone, at their lines, and the
+    # component spanning its file
+    "user-card.vue": "<template>\n  <p @click=\"go()\">{{ name }}</p>\n</template>\n"
+                     "<script setup lang=\"ts\">\nimport { ref } from 'vue'\n"
+                     "function go(): void {\n  ref(1)\n}\nclass Store {\n  get() {}\n}\n"
+                     "</script>\n<style>\n.p { function: x }\n</style>\n",
+    "+page.svelte": "<script context=\"module\">\n  export function load() {}\n</script>\n"
+                    "<script>\n  const go = () => 1\n</script>\n<!-- <script>function no() {}"
+                    "</script> -->\n<button on:click={go}>x</button>\n",
+    "index.astro": "---\nfunction title(x: string) {\n  return x\n}\n---\n<h1>{title('a')}</h1>\n"
+                   "<script>\n  function onLoad() {}\n</script>\n"
+                   "<script type=\"application/ld+json\">{\"function\": 1}</script>\n",
     # a function value in parentheses or under a cast is the function it holds
     "cast.ts": "type Make = (n: number) => number\nexport const make = ((n: number) =>\n"
                "  n + 1) as Make\nconst other = ((n: number) => n) satisfies Make\n"
@@ -299,6 +355,10 @@ _SNIPPETS = {
                  "<script>\nimport axios from 'axios'\n\nexport default {\n  methods: {\n"
                  "    load() {\n      return axios.get('/books')\n    },\n  },\n}\n</script>\n\n"
                  "<style scoped>\n.b { color: red; }\n</style>\n",
+    # a `<script>` inside the template (nested `<template>` tags counted) is markup
+    "Nested.vue": "<template>\n  <template v-if=\"a\"><script>function no() {}</script>"
+                  "</template>\n  <script>function no2() {}</script>\n</template>\n"
+                  "<script>\nfunction yes() {}\n</script>\n",
     "Form.vue": "<script setup lang=\"ts\">\nconst load = (n: number): number => n\n"
                 "function run(): number {\n  return load(1)\n}\n</script>\n\n"
                 "<template>\n  <p>{{ run() }}</p>\n</template>\n",
@@ -763,7 +823,7 @@ def test_native_documents_name_code_end_to_end(tmp_path, monkeypatch):
     out = server.graphlore_build(".")
     assert "documents: 2 headings, 3 links" in out, out
     graph = _graph(tmp_path)
-    assert graph["graph"]["schema_version"] == 7
+    assert graph["graph"]["schema_version"] >= 7  # documents: schema 7 on
     label = {n["id"]: n["label"] for n in graph["nodes"]}
     docs = {(label[e["source"]], label[e["target"]], e["confidence"], e["context"])
             for e in graph["links"] if e["relation"] == "documents"}
@@ -786,6 +846,91 @@ def test_native_documents_name_code_end_to_end(tmp_path, monkeypatch):
     flagged = {row[1] for row in data["nodes"] if row[6] & 8}
     assert {"README.md", "Usage", "api.txt", "API"} <= flagged
     assert "Client" not in flagged
+
+
+def test_native_heading_sections_are_found_as_fetch_finds_them(tmp_path, monkeypatch):
+    """The section a heading opens: the build's ``end_line`` and the live-file
+    rule graphlore_fetch falls back to after an edit (``_live_section``) agree,
+    on fences, setext headings, front matter and a list before a rule."""
+    doc = (
+        "---\ntitle: x\n---\n# Guide\n\nintro\n\n## Install\n\n```sh\n# not a heading\n```\n\n"
+        "Extras\n------\n\n- item\n---\n\n### Deep ###\n\ntext\n\nUsage\n=====\n\nrun\n"
+    )
+    (tmp_path / "README.md").write_text(doc, encoding="utf-8")
+    (tmp_path / "a.py").write_text("def go():\n    return 1\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server.graphlore_build(".")
+    heads = sorted((n["source_location"], n["label"], n.get("end_line"))
+                   for n in _graph(tmp_path)["nodes"] if n.get("kind") == "heading")
+    assert [h[1] for h in sorted(heads, key=lambda h: int(h[0][1:].split("-")[0]))] == [
+        "Guide", "Install", "Extras", "Deep", "Usage"]
+    for loc, label, end in heads:
+        line = int(loc[1:].split("-")[0])
+        assert server._live_section("README.md", line, label) == (line, end, label), label
+    item = json.loads(server.graphlore_fetch(["Install"], as_json=True))["fetched"][0]
+    assert item["kind"] == "section" and item["code"].startswith("## Install")
+    assert "# not a heading" in item["code"] and "Extras" not in item["code"]
+    item = json.loads(server.graphlore_fetch(["Extras"], as_json=True))["fetched"][0]
+    assert "- item\n---" in item["code"] and "### Deep" in item["code"]
+    assert "Usage" not in item["code"]
+
+
+def test_cli_builds_and_reads_the_graph(tmp_path, monkeypatch, capsys):
+    """`graphlore build` then the read commands, on a graph the engine wrote."""
+    from graphlore import cli
+
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "pkg" / "a.py").write_text(
+        "def helper():\n    return 1\n\n\ndef run():\n    return helper()\n", encoding="utf-8")
+    (tmp_path / "pkg" / "b.py").write_text(
+        "def main():\n    from pkg.a import run\n    return run()\n", encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_PROJECT_DIR", str(tmp_path))
+    server._GRAPH_CACHE.clear()
+    assert cli.main(["build", "--project", str(tmp_path), "--no-viz"]) == 0
+    assert capsys.readouterr().out.startswith("native engine ")
+    assert cli.main(["callers", "run"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["pkg/b.py:3  main()"]
+    assert cli.main(["importers", "pkg/a.py"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["pkg/b.py:2  deferred"]
+    assert cli.main(["def", "helper"]) == 0
+    assert capsys.readouterr().out == "pkg/a.py:1  def helper():\n"
+    assert cli.main(["build", "--update", "--no-viz"]) == 0
+
+
+def test_git_hooks_build_the_graph_after_a_commit(tmp_path, monkeypatch):
+    """`graphlore git-hooks install`, then a commit: the hook builds in the
+    background, and freshness reads the graph as of that commit."""
+    import time
+
+    from graphlore import githooks
+
+    if shutil.which("git") is None:
+        pytest.skip("git not available")
+
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                       cwd=tmp_path, check=True, capture_output=True)
+
+    git("init")
+    (tmp_path / "a.py").write_text("def go():\n    return 1\n", encoding="utf-8")
+    githooks.install(tmp_path)
+    git("add", ".")
+    git("commit", "-m", "one")
+    out = tmp_path / "graphlore-out"
+    end = time.time() + 120
+    while time.time() < end and not (
+            (out / "graph.json").exists() and not (out / githooks.LOCK_NAME).exists()):
+        time.sleep(0.2)
+    assert (out / "graph.json").exists(), (out / githooks.LOG_NAME).read_text()
+    assert (out / "build_state.json").exists()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    fresh = json.loads(server.graphlore_freshness(as_json=True))
+    assert fresh["recommendation"] == "graph is fresh", fresh
 
 
 def test_review_builds_the_graph_at_the_head_commit(tmp_path, monkeypatch):
@@ -1045,6 +1190,200 @@ def test_package_apis_read_a_rust_file_with_its_crates_default_features(tmp_path
     assert "serde_json" not in packages
 
 
+def test_the_community_resolution_is_a_setting_that_sticks(native, monkeypatch):
+    server.graphlore_build(".")
+    default = _graph(native)["graph"]["communities"]
+    assert default["resolution"] == 1.0
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "4")
+    out = server.graphlore_build(".")
+    finer = _graph(native)["graph"]["communities"]
+    assert finer["resolution"] == 4.0 and "resolution 4" in out
+    assert finer["count"] >= default["count"]
+    # unset, an update and a full build keep the graph's own, and say so
+    monkeypatch.delenv("GRAPHLORE_COMMUNITY_RESOLUTION")
+    out = server.graphlore_build(".", update=True)
+    assert _graph(native)["graph"]["communities"]["resolution"] == 4.0
+    assert "the previous graph's" in out
+    # cluster_only takes it too
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "1")
+    out = server.graphlore_build(".", cluster_only=True)
+    assert _graph(native)["graph"]["communities"]["resolution"] == 1.0
+    assert "resolution" not in out.split("\n")[0]
+    # a value out of range builds nothing
+    before = (native / "graphlore-out" / "graph.json").read_bytes()
+    monkeypatch.setenv("GRAPHLORE_COMMUNITY_RESOLUTION", "0")
+    out = server.graphlore_build(".")
+    assert out.startswith("ERROR") and "from 0.1 to 10" in out
+    assert (native / "graphlore-out" / "graph.json").read_bytes() == before
+
+
+def test_a_build_reads_what_the_manifests_declare(tmp_path, monkeypatch):
+    """Each manifest is a package node: what it declares are `depends_on`
+    edges, the files it covers `includes` edges; the tools compare them with
+    what the code imports and keep package nodes out of the code's rankings."""
+    files = {
+        "pyproject.toml": ('[project]\nname = "mfapp"\n'
+                           'dependencies = ["PyYAML>=6", "requests", "unusedpkg"]\n'),
+        "app/__init__.py": ("import yaml\nimport notdeclared\n\n\n"
+                            "def load(s):\n    return yaml.safe_load(s)\n"),
+        "web/package.json": '{"name": "web",\n "dependencies": {"express": "4"}}\n',
+        "web/index.js": "const express = require('express');\nmodule.exports = express;\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    assert g["graph"]["schema_version"] >= 8
+    packages = {n["id"]: n for n in g["nodes"] if n.get("type") == "package"}
+    assert {n["label"] for n in packages.values()} == {"mfapp", "web"}
+    deps = {(e["source"], e["target"], e["context"]) for e in g["links"]
+            if e["relation"] == "depends_on"}
+    py = next(i for i, n in packages.items() if n["label"] == "mfapp")
+    assert (py, "ext_py_yaml", "runtime") in deps      # PyYAML is imported as yaml
+    assert any(e["relation"] == "includes" and e["source"] == py for e in g["links"])
+    # every package node has a community, and it is its files'
+    assert all("community" in n for n in packages.values())
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    by_pkg = {p["package"]: p for p in data["packages"]}
+    assert by_pkg["yaml"]["declared"][0]["manifest"] == "pyproject.toml"
+    assert by_pkg["notdeclared"]["declared"] == []
+    assert by_pkg["express"]["declared"][0]["manifest"] == "web/package.json"
+    assert data["declared_never_imported"] == ["requests", "unusedpkg"]
+    god = json.loads(server.graphlore_god_nodes(as_json=True))
+    assert not {"mfapp", "web"} & {r["node"] for r in god["god_nodes"]}
+
+
+def test_a_build_reads_the_notes_and_the_records_code_cites(tmp_path, monkeypatch):
+    """`# HACK:` above a function is a note of it, with what looks like a secret
+    redacted; `ADR-3` in its comment cites the decision record of the project."""
+    files = {
+        "app/cache.py": ("class Cache:\n"
+                         "    # HACK: a miss returns None, see ADR-3; token=abc123 is redacted\n"
+                         "    # and the note goes on here.\n"
+                         "    def get(self, key):\n        return None\n"),
+        "docs/adr/0003-cache-misses.md": "# Cache misses\n\nNone is a miss.\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    notes = [n for n in g["nodes"] if n.get("type") == "rationale"]
+    assert [(n["marker"], n["source_location"]) for n in notes] == [("HACK", "L2-L3")]
+    assert "abc123" not in json.dumps(notes)
+    assert "community" in notes[0]
+    d = json.loads(server.graphlore_node_details("Cache.get", as_json=True))
+    assert d["rationale"][0]["text"] == (
+        "a miss returns None, see ADR-3; token=[redacted] is redacted and the note goes on here.")
+    assert d["cites"] == [{"record": "ADR-3", "document": "docs/adr/0003-cache-misses.md",
+                           "line": 2}]
+    # a note is no definition nobody references
+    dead = json.loads(server.graphlore_unreferenced(as_json=True))
+    assert not any("HACK" in json.dumps(r) or "miss" in str(r.get("node", ""))
+                   for r in dead.get("unreferenced", []))
+
+
+def test_a_build_joins_the_code_to_the_tables_its_sql_files_define(tmp_path, monkeypatch):
+    """A table of a `.sql` file is the node the code's SQL reaches, even from
+    one function; impact of the table lists that code and the tables whose
+    foreign keys reference it."""
+    files = {
+        "db/001_init.sql": ("CREATE TABLE users (\n  id bigint PRIMARY KEY,\n  name text\n);\n"
+                            "CREATE TABLE orders (\n  id bigint,\n"
+                            "  user_id bigint REFERENCES users(id)\n);\n"),
+        "app/store.py": ("def save(db, u):\n"
+                         "    db.execute(\"INSERT INTO users (id, name) VALUES (?, ?)\", u)\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    users = next(n for n in g["nodes"] if n["id"] == "table_users")
+    assert users["type"] == "resource" and users["source_file"] == "db/001_init.sql"
+    assert [c["name"] for c in users["columns"]] == ["id", "name"]
+    impact = json.loads(server.graphlore_impact("table_users", as_json=True))
+    hit = {r["node"]: r["relation"] for r in impact["impacted"]}
+    assert hit.get("save()") == "writes" and hit.get("orders") == "references"
+    assert "columns  : id bigint, name text" in server.graphlore_node_details("table_users")
+
+
+def test_a_vue_project_is_read_through_its_components(tmp_path, monkeypatch):
+    """A `.vue` file is read through its script: its definitions, imports and
+    package uses are the tools', the component is a definition named after the
+    file, and a component its template uses is called from it."""
+    files = {
+        "package.json": '{"name": "shop", "dependencies": {"vue": "3"}}\n',
+        "src/App.vue": ("<template>\n  <user-card :id=\"1\" />\n</template>\n"
+                        "<script setup lang=\"ts\">\nimport { ref } from 'vue'\n"
+                        "import UserCard from './UserCard.vue'\n"
+                        "const n = ref(0)\nfunction bump(): void {\n  n.value++\n}\n</script>\n"),
+        "src/UserCard.vue": ("<template><p>x</p></template>\n<script>\n"
+                             "export default { props: ['id'] }\n</script>\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server._SPAN_CACHE.clear()
+    server._API_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    labels = {n["id"]: n["label"] for n in g["nodes"]}
+    assert labels["src_app_app"] == "App" and labels["src_app_bump"] == "bump()"
+    near = json.loads(server.graphlore_neighbors("src_usercard_usercard", as_json=True))
+    assert {"node": "App", "relation": "calls", "direction": "in"} in [
+        {k: r[k] for k in ("node", "relation", "direction")} for r in near["neighbors"]]
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    vue = next(p for p in data["packages"] if p["package"] == "vue")
+    assert vue["symbols"] == ["ref"] and vue["declared"][0]["manifest"] == "package.json"
+    assert ".vue" not in data.get("not_read", {})
+    fetched = server.graphlore_fetch("bump")
+    assert "function bump(): void" in fetched
+
+
+def test_two_built_projects_are_read_as_one_through_graphlore_graphs(tmp_path, monkeypatch):
+    """GRAPHLORE_GRAPHS reads another project's graph with this one: the app's
+    import and call of the library it declares go to the library's package
+    node, and the library's source is fetched from its own folder."""
+    lib, app = tmp_path / "lib", tmp_path / "app"
+    for root, files in ((lib, {"pyproject.toml": '[project]\nname = "mylib"\n',
+                               "mylib/__init__.py": "",
+                               "mylib/core.py": "def helper(x):\n    return x * 2\n"}),
+                        (app, {"pyproject.toml": '[project]\nname = "myapp"\n'
+                                                 'dependencies = ["mylib>=1.0"]\n',
+                               "app/main.py": "from mylib.core import helper\n\n\n"
+                                              "def run():\n    return helper(3)\n"})):
+        for rel, text in files.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(text, encoding="utf-8")
+        monkeypatch.setattr(server.config, "PROJECT_DIR", root)
+        assert "ERROR" not in server.graphlore_build(".", viz=False)
+    monkeypatch.setenv("GRAPHLORE_GRAPHS", f"lib={lib}")
+    server._GRAPH_CACHE.clear()
+    data = json.loads(server.graphlore_overview(as_json=True))
+    assert data["graphs"]["lib"]["nodes"] > 0
+    joined = data["graphs_joined"]
+    assert joined["packages"] == ["lib/package_pyproject_toml"] and joined["edges"] >= 3
+    near = json.loads(server.graphlore_neighbors("lib/package_pyproject_toml", as_json=True))
+    said = json.dumps(near)
+    assert "run()" in said and "main.py" in said and "myapp" in said
+    assert "return x * 2" in server.graphlore_fetch("helper")
+
+
 def test_load_json_reads_what_json_loads_reads(tmp_path):
     """graph.json read by the engine a piece at a time is the object
     `json.loads` makes of it: key order, a repeated key, numbers, escapes."""
@@ -1250,3 +1589,173 @@ def test_a_path_that_is_not_utf8_leaves_the_index_to_the_reference(native, monke
     assert isinstance(eng.store, search._PyStore)
     assert any("\udcff" in c.file_path for c in eng.chunks.values())
     assert _index_answers(ref, search) == _index_answers(eng, search)
+
+
+def test_native_concurrency_reaches_the_race_candidates(tmp_path, monkeypatch):
+    """A Go package variable written in a goroutine and under a lock elsewhere is a
+    candidate; one written under its mutex everywhere, or declared with a type that
+    synchronizes itself, is not. The engine writes the keys the tool reads."""
+    files = {
+        "go.mod": "module example.com/app\n\ngo 1.22\n",
+        "main.go": (
+            "package main\n\nimport (\n\t\"sync\"\n\t\"sync/atomic\"\n)\n\n"
+            "var hits int\nvar safe int\nvar ops atomic.Int64\nvar mu sync.Mutex\n\n"
+            "func worker() {\n\thits++\n\tops.Add(1)\n}\n\n"
+            "func run() {\n\tgo worker()\n"
+            "\tgo func() {\n\t\tmu.Lock()\n\t\tsafe++\n\t\tmu.Unlock()\n\t}()\n"
+            "\tmu.Lock()\n\thits = 0\n\tsafe = 0\n\tmu.Unlock()\n}\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    server.graphlore_build(".")
+    graph = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in graph["nodes"]}
+    spawns = {(label[e["source"]], label[e["target"]], e["context"])
+              for e in graph["links"] if e["relation"] == "spawns"}
+    assert spawns == {("run()", "worker()", "goroutine")}
+    assert {n["label"]: n.get("sync") for n in graph["nodes"]
+            if n["label"] in ("ops", "mu", "hits")} == {
+        "ops": "atomic", "mu": "mutex", "hits": None}
+
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert [c["state"] for c in got["candidates"]] == ["hits"]
+    (hits,) = got["candidates"]
+    sites = {(s["node"], s["access"]): s for s in hits["sites"]}
+    assert sites[("worker()", "writes")]["concurrent"] == "goroutine"
+    assert sites[("worker()", "writes")]["via"]["by"] == "run()"
+    assert sites[("run()", "writes")]["locked"] is True
+    assert got["left_out"] == {"all_locked": 1}
+    # where what worker() writes goes, on the real build
+    flow = json.loads(server.graphlore_impact("worker", relations="dataflow", as_json=True))
+    hits_row = next(r for r in flow["impacted"] if r["node"] == "hits")
+    assert hits_row["relation"] == "written_by" and hits_row["access"] == "augmented"
+    # the spawn is no dependency of its own: the call beside it is
+    assert "spawns" in server._NON_DEPENDENCY_RELATIONS
+
+
+def test_a_lua_require_is_an_import_of_the_file_on_the_package_path(tmp_path, monkeypatch):
+    """`require("app.util")` imports `lua/app/util.lua`, `require "app"` its
+    `init.lua`; `require("socket.http")` is the package `socket`, which the
+    project does not hold, and its own modules are no package."""
+    files = {
+        "lua/app/util.lua": "local M = {}\nfunction M.add(a, b) return a + b end\nreturn M\n",
+        "lua/app/init.lua": "return {}\n",
+        "main.lua": ('local util = require("app.util")\nlocal app = require "app"\n'
+                     'local http = require("socket.http")\n'
+                     'local function later()\n  return require("cjson")\nend\n'),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in g["nodes"]}
+    imports = {(label[e["source"]], label[e["target"]], e.get("runs"))
+               for e in g["links"] if e["relation"] == "imports"}
+    assert {("main.lua", "util.lua", "module-level"), ("main.lua", "init.lua", "module-level"),
+            ("main.lua", "socket", "module-level"),
+            ("main.lua", "cjson", "deferred")} <= imports
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert {p["package"] for p in data["packages"]} == {"socket", "cjson"}
+    assert ".lua" not in data.get("not_read", {})
+
+
+def test_an_elixir_directive_is_an_import_of_the_module_it_names(tmp_path, monkeypatch):
+    """`alias MyApp.Accounts` imports the module `defmodule MyApp.Accounts`
+    defines, wherever its file is; `use GenServer` and `import Ecto.Query` are
+    the packages `GenServer` and `Ecto`; a module under the project's own
+    `MyApp` is no package."""
+    files = {
+        "lib/my_app/accounts.ex": "defmodule MyApp.Accounts do\n  def get(id), do: id\nend\n",
+        "lib/my_app/web.ex": ("defmodule MyApp.Web do\n  alias MyApp.Accounts\n"
+                              "  alias MyApp.Gone\n  use GenServer\n"
+                              "  import Ecto.Query, only: [from: 2]\n  def f do\n"
+                              "    alias Jason.Encoder\n  end\nend\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in g["nodes"]}
+    imports = {(label[e["source"]], label[e["target"]], e.get("runs"))
+               for e in g["links"] if e["relation"] == "imports"}
+    assert {("web.ex", "Accounts", "module-level"), ("web.ex", "GenServer", "module-level"),
+            ("web.ex", "Ecto", "module-level"), ("web.ex", "Jason", "module-level")} <= imports
+    assert not any(t in ("MyApp", "Gone") for _, t, _ in imports)
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert {p["package"] for p in data["packages"]} == {"GenServer", "Ecto", "Jason"}
+    assert ".ex" not in data.get("not_read", {})
+
+
+def test_an_objective_c_import_is_a_header_or_a_framework(tmp_path, monkeypatch):
+    """`#import "Cart.h"` imports the header beside it; `<Foundation/…>` and
+    `@import UIKit;` are the frameworks `Foundation` and `UIKit`; `@import Pay;`
+    the project's own umbrella header `Pay/Pay.h`, no package."""
+    files = {
+        "Shop/Cart.h": "@interface Cart : NSObject\n- (void)add;\n@end\n",
+        "Shop/Cart.m": ("#import \"Cart.h\"\n#import <Foundation/Foundation.h>\n"
+                        "@import UIKit;\n@import Pay;\n@implementation Cart\n"
+                        "- (void)add {}\n@end\n"),
+        "Pay/Pay.h": "@protocol Paying\n@end\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    label = {n["id"]: n["label"] for n in g["nodes"]}
+    imports = {(label[e["source"]], label[e["target"]], e.get("runs"))
+               for e in g["links"] if e["relation"] == "imports"}
+    assert {("Cart.m", "Cart.h", "module-level"), ("Cart.m", "Foundation", "module-level"),
+            ("Cart.m", "UIKit", "module-level"), ("Cart.m", "Pay.h", "module-level")} <= imports
+
+    data = json.loads(server.graphlore_package_apis(as_json=True))
+    assert {p["package"] for p in data["packages"]} == {"Foundation", "UIKit"}
+    assert ".m" not in data.get("not_read", {})
+
+
+def test_an_objective_c_message_is_a_call_of_its_method(tmp_path, monkeypatch):
+    """`[c total]` calls Cart's `total`, `c.open = 1` the property's setter and
+    `c.open` its `getter=` accessor; `[Cart total]`, a class message no class
+    method answers (Cart is no root class), calls nothing; who calls `total`
+    reads it back."""
+    files = {
+        "cart.h": ("__attribute__((objc_root_class))\n@interface Root\n@end\n"
+                   "@interface Cart : Root\n"
+                   "@property (nonatomic, getter=isOpen) int open;\n- (int)total;\n@end\n"),
+        "cart.m": ("#import \"cart.h\"\n@implementation Cart\n- (int)total { return 1; }\n"
+                   "- (int)isOpen { return 1; }\n- (void)setOpen:(int)v {}\n@end\n"),
+        "shop.m": ("#import \"cart.h\"\nint run(Cart *c) {\n  c.open = 1;\n"
+                   "  return [c total] + c.open;\n}\nint wrong(void) { return [Cart total]; }\n"),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    server._GRAPH_CACHE.clear()
+    assert server.graphlore_build(".").startswith("native engine ")
+    g = _graph(tmp_path)
+    node = {n["id"]: n for n in g["nodes"]}
+    calls = {(node[e["source"]]["label"], node[e["target"]]["label"],
+              node[e["target"]].get("source_file")) for e in g["links"] if e["relation"] == "calls"}
+    assert {("run()", ".total()", "cart.m"), ("run()", ".isOpen()", "cart.m"),
+            ("run()", ".setOpen:()", "cart.m")} <= calls
+    assert not any(src == "wrong()" for src, _, _ in calls)
+
+    data = json.loads(server.graphlore_neighbors("Cart.total", as_json=True))
+    assert "run()" in json.dumps(data)

@@ -11,7 +11,7 @@ use crate::parse::Fields;
 use crate::parse::Kinds;
 use tree_sitter::Node;
 
-use super::{paths_in, Lang, LanguageModule};
+use super::{paths_in, LanguageModule};
 use crate::facts::{DefKind, ImportFact, ImportForm, RefKind, Runs};
 use crate::generic::{self, all_kids, kids, text};
 use crate::refs::{import, path_of, string_value};
@@ -211,19 +211,6 @@ fn call_import(n: Node, src: &[u8]) -> Option<Vec<ImportFact>> {
 }
 
 impl LanguageModule for Ecma {
-    /// A Vue component is read in the language of its `<script lang>`.
-    fn refine(&self, _lang: Lang, rel: &str, src: &[u8]) -> Option<Lang> {
-        if !crate::parse::is_vue(rel) {
-            return None;
-        }
-        let lang = crate::parse::vue_scripts(src).into_iter().find_map(|(_, _, lang)| lang);
-        match lang.as_deref() {
-            Some("ts") => Some(Lang::TypeScript),
-            Some("tsx") => Some(Lang::Tsx),
-            _ => None,
-        }
-    }
-
     /// `static m() {}`, `static x = 1`: a member of the class itself, not of
     /// its instances.
     fn static_def(&self, node: Node, _src: &[u8]) -> bool {

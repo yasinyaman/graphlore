@@ -71,6 +71,14 @@ pub struct BuildReport {
     pub http: HttpReport,
     /// The definitions that share state, paired up (`coupling.rs`).
     pub coupling: crate::coupling::CouplingReport,
+    /// What the package manifests declare (`manifests.rs`).
+    pub manifests: crate::manifests::ManifestReport,
+    /// The comments that state a reason, and the records code cites.
+    #[serde(default)]
+    pub rationale: crate::rationale::RationaleReport,
+    /// The tables and views the `.sql` files define (`sql.rs`).
+    #[serde(default)]
+    pub sql: crate::sql::SqlReport,
     /// Milliseconds per phase: walk, parse, assemble, resolve, communities, write, cache.
     pub phases_ms: BTreeMap<&'static str, u128>,
     /// After each phase, the process's resident memory and its peak so far,
@@ -108,6 +116,15 @@ pub struct StateReport {
     pub resources: BTreeMap<String, usize>,
     /// Resources only one definition touches: no coupling, so no node.
     pub single_touch: usize,
+    /// `reads` / `writes` edges whose sites run on
+    /// another thread (`concurrent`), all hold a lock (`locked`), or run in
+    /// unsafe code; `spawns` edges; state declared with a synchronizing type.
+    pub concurrent: usize,
+    pub locked: usize,
+    #[serde(rename = "unsafe")]
+    pub unsafe_: usize,
+    pub spawns: usize,
+    pub sync_state: usize,
 }
 
 /// Web routes and the HTTP calls that reach them.

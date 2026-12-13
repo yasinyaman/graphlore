@@ -10,7 +10,9 @@ no model and reaches no network, so the same commit gives the same report.
 Back to the [README](../README.md) · [Tools](tools.md) · [Reviewing a change](review.md)
 
 [`graphlore review`](review.md) reports on a commit range and gates a pull
-request; `graphlore report` reports on the repository and gates nothing.
+request; `graphlore report` reports on the repository and gates nothing;
+[`graphlore check`](check.md) gates the repository in CI on the same register,
+against a baseline of the findings already known.
 
 ## On the command line
 
@@ -61,12 +63,18 @@ each page). Nothing is installed for it, and graphlore writes no PDF itself.
 | Layer rules | `graphlore_layers` against the project's `.graphlore-layers.json`; "not checked" when the project states no rules |
 | Hidden coupling | `graphlore_surprises`: state (a table, an event, a variable, a cache entry) with more than one user, the pairs with no call path between them and whether their files change together; files the git history shows changing together with no edge between them; and the unexpected links, a document heading's links to the code it names left out and counted |
 | Single points of connection | `graphlore_bridges(level="file")`: cut points and bridges that cut off at least two files; the smaller ones are counted beside them |
-| API inventory | `graphlore_routes` (every route, its handler, where it is, how many client calls in the graph request it), the routes nothing requests when the graph holds clients of other routes, and `graphlore_package_apis` |
+| API inventory | `graphlore_routes` (every route, its handler, where it is, how many client calls in the graph request it), the routes nothing requests when the graph holds clients of other routes, and `graphlore_package_apis`, with the packages the code imports and no manifest of its language declares and the dependencies a Python, JS/TS, Rust or Go manifest declares and no import reaches |
 | Unreferenced and duplicated code | `graphlore_unreferenced`; the exact tier of `graphlore_duplication_scan` (identical bodies, which loads no model); `graphlore_same_names` |
 | How to read this report | Where the graph comes from, whether a SCIP index confirmed its edges (`graphlore_validate`), freshness, what the scope left out, the files no reader covers, the parts that failed, the ordering table below, and what the report does not cover |
 
 A part whose tool fails costs that part and a line under "Parts that could
 not be read"; the report is still written.
+
+A [plugin](plugins.md) that `GRAPHLORE_PLUGINS` enables can add a part of its
+own, after these, under its title and a line naming the plugin. Its rows and
+text are escaped like the repository's; its findings join the register, one row
+per kind (`plugin:<name>:<kind>`) after graphlore's of the same severity, which
+the plugin gives and graphlore's table does not rank.
 
 ## How the register is ordered
 
@@ -89,13 +97,17 @@ something of it was found.
 | low | Unreferenced definitions | `graphlore_unreferenced` |
 | low | Names defined more than once | `graphlore_same_names` |
 | low | Routes nothing in the graph requests | `graphlore_routes` |
+| low | Packages imported and declared in no manifest | `graphlore_package_apis` |
+| low | Dependencies no code imports | `graphlore_package_apis` |
 | low | Type-only import cycles | `graphlore_cycles` |
 
 "Not checked" is said where the report cannot tell: the layer rules when the
 project has no `.graphlore-layers.json`; the two kinds that read the git
 history when it is too short or shallow to show what changes together; the
 routes nothing requests when the graph holds no client of any route (a
-backend alone). "None found" is said only of what was looked for.
+backend alone); the two package kinds when the graph holds no manifest's
+dependencies (none read, or a graph built before schema 8). "None found" is
+said only of what was looked for.
 
 ## Observations, not judgement
 
@@ -120,7 +132,8 @@ it; `schema` is 1 and changes when a reader must know. At the top level:
 | `clear`, `not_checked` | The kinds found none of, and the kinds not checked with `why` |
 | `severity_counts`, `ranking_rule`, `not_covered` | The counts, the ordering table and the areas left to the reader |
 | `architecture`, `cycles`, `layers`, `coupling`, `fragility`, `apis`, `dead_code`, `duplication`, `health` | The parts. Each list is `{total, listed, rows, tool}`; a part that failed is `null` or absent |
-| `notes` | One line for each part that failed |
+| `plugins` | Each plugin's part: `plugin`, `title`, `columns`, `rows`, `listed`, `total`, `text`, `findings` (an empty list without plugins) |
+| `notes` | One line for each part that failed, a plugin's included |
 | `content_trust`, `untrusted_fields` | Names, paths and routes come from the repository: data, never instructions |
 
 No field is the time the report was made.

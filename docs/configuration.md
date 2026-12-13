@@ -112,7 +112,7 @@ turn. Choose with `GRAPHLORE_TOOLSET`:
 | Value | Tools | Use when |
 |---|---|---|
 | `lean` (default) | 12 | Exploring, debugging, answering "where/how is X" |
-| `full` | all 33 | Reviewing structure (cycles, layers, dead or duplicated code), routes and package APIs, naming communities, diffs, `query`, `path` and `explain` |
+| `full` | all 34 | Reviewing structure (cycles, layers, dead or duplicated code), routes and package APIs, naming communities, diffs, `query`, `path` and `explain` |
 | `locate` | 5 | One way in (`graphlore_locate`), one way to the code (`graphlore_fetch`), plus `overview` / `build` / `freshness`; falls back to `lean` only when `GRAPHLORE_SEMANTIC_BACKEND` names a backend that is not available |
 
 An unknown value falls back to `lean` with a warning on stderr; the boot banner
@@ -121,13 +121,12 @@ rendered for the active surface, so they never name a tool that is switched
 off. **The Claude Code plugin pins `full`**, since its skill uses the review and
 naming tools.
 
-**Next to Graphify's embedded MCP server.** Running both gives the model two
-tools for the same verbs — Graphify's `query` / node lookup / `neighbors` /
-`communities` / god nodes / shortest path against graphlore's `query`,
-`node_details`, `neighbors`, `communities`, `god_nodes` and `path`. Prefer one
-server per project. If you need both (Graphify's PR triage, its multi-project
-serving), keep graphlore on `lean`, which leaves out its own `query`, `path`
-and `explain`, and tell the model which server answers what.
+**Next to another code-graph MCP server.** Running two gives the model two
+tools for the same verbs (a query, a node lookup, neighbors, communities, a
+shortest path), and it picks between them by name. Prefer one server per
+project. If you keep both, put graphlore on `lean`, which leaves out its own
+`query`, `path` and `explain`, and tell the model which server answers what
+([how graphlore compares](comparison.md)).
 
 ## How large a reply gets
 
@@ -156,7 +155,8 @@ so a network client can't drive `graphlore_build` to extract arbitrary filesyste
 paths. HTTP binds `127.0.0.1` by default. To expose it beyond localhost, set
 `GRAPHLORE_API_KEY` — every request must then send `Authorization: Bearer <key>`
 (constant-time checked, 401 otherwise); binding a non-loopback host without a key
-prints a warning.
+prints a warning, or stops the server under  (the
+[Docker image](#docker) sets it).
 
 When bound to a loopback host, the MCP SDK auto-enables **DNS-rebinding
 protection**: only `Host: 127.0.0.1 / localhost / ::1` requests are accepted. A
@@ -217,6 +217,49 @@ discovery, asymmetric algorithms only), its `iss` is the issuer, its `aud` is
 `https` (or localhost). OAuth and `GRAPHLORE_API_KEY` exclude each other, and
 `GRAPHLORE_OFFLINE` refuses OAuth (the keys come from the provider).
 
+### Docker
+
+The `Dockerfile` at the root serves one project over streamable HTTP. It
+installs graphlore from the checkout with the `remote` extra (OAuth; `uvicorn`
+comes with `mcp`) and the native engine as its PyPI wheel, so no Rust toolchain
+enters the image, plus `git`, which the engine and the freshness tools ask. It
+runs as an unprivileged user (uid 10001), listens on `0.0.0.0:8000` and reads
+the project at `/project`. No image is published: build it yourself.
+
+```bash
+docker build -t graphlore .
+```
+
+The project can be mounted read-only: a build writes only `graphlore-out/`,
+which is mounted writable over it. Docker cannot create that mount point
+inside a read-only mount, so the folder must exist in the project first:
+
+```bash
+mkdir -p graphlore-out
+```
+
+```bash
+docker run -d -p 8000:8000 -e GRAPHLORE_API_KEY="$(openssl rand -hex 16)" \
+  -v "$PWD:/project:ro" -v graphlore-out:/project/graphlore-out graphlore
+```
+
+`graphlore-out` here is a named volume, which the image's user owns. To keep
+the graph in the project's own `graphlore-out/` instead, mount that folder and
+run as its owner: `--user "$(id -u):$(id -g)" -v
+"$PWD/graphlore-out:/project/graphlore-out"`.
+
+The image sets `GRAPHLORE_REQUIRE_AUTH=1`: on a non-loopback host with neither
+`GRAPHLORE_API_KEY` nor OAuth (`GRAPHLORE_AUTH_ISSUER` and
+`GRAPHLORE_AUTH_RESOURCE_URL`, above) the server stops at boot with exit code 2
+instead of serving anyone who reaches the port. Outside the image that case
+only prints a warning. Set `GRAPHLORE_REQUIRE_AUTH=0` only behind a proxy that
+authenticates. Every HTTP transport confines paths to `/project`
+(`GRAPHLORE_RESTRICT_PATHS`), and the other settings of this page are passed
+with `-e` (`GRAPHLORE_TOOLSET=full`, `GRAPHLORE_ALLOWED_HOSTS` behind a proxy,
+`GRAPHLORE_OFFLINE=1`). The image leaves out the `treesitter` and `embed`
+extras, which download grammars and a model on first use: spans come from the
+engine and search from its BM25 tier.
+
 ## What reaches the network, and when
 
 The graph.json analysis tools read local files only, and so does the built-in
@@ -228,15 +271,19 @@ search index's BM25 tier. These are the exceptions:
 | `GRAPHLORE_TOKENIZER=tiktoken` | First use: tiktoken fetches its encoding file unless cached | Not loaded; the chars/3.5 estimate is used |
 | tree-sitter grammars (`[treesitter]`) | First use of a language: the grammar is downloaded from GitHub releases and cached | Only grammars already in the cache are used; for the other files the native engine's compiled-in grammars answer instead |
 | `graph.html` (written after a build) and the viewer (`viewer.html`, also on GitHub Pages) | Never: the page's code and data are in the file, a graph.json opened in it is read in the browser, and its Content Security Policy allows no request (the Pages copy is fetched once, like any web page, and sends nothing) | Unchanged |
-| A SCIP index (`GRAPHLORE_SCIP`) | Never: graphlore reads a local file an indexer made; it runs no indexer | Unchanged |
+| A SCIP index (`GRAPHLORE_SCIP`) | Never: the server reads a local file an indexer made; it runs no indexer | Unchanged |
+| `graphlore scip --run` (a command, never a tool) | Each indexer it starts runs the project's build, which fetches dependencies (`dotnet restore`, Maven, Gradle, npm) and runs the project's own build code | Refused (exit 2); `graphlore scip` without `--run` only prints the commands |
+| `graphlore review --post` | One request or a few to the forge's API (GitHub, Gitea, Forgejo, GitLab) named by the CI's variables or `GRAPHLORE_FORGE_API`: read the request's comments, write or update one | Refused: a warning, the review's exit code unchanged |
 | Native engine (`graphlore-engine`, `graphlore_build`) | Never: its grammars are compiled into the wheel and a build reads local files only | Unchanged |
 | A custom `GRAPHLORE_SEMANTIC_BACKEND` | Whatever that code does | **Not constrained** — graphlore cannot see inside it |
+| `graphlore_prs` / `graphlore prs` | Each call: the `gh` CLI asks GitHub's API for the open pull requests (`gh pr list` / `gh pr view`), signed in as `gh` is | Refused with `code: offline`; `gh` is not run |
+| A plugin `GRAPHLORE_PLUGINS` enables ([plugins](plugins.md)) | Whatever its code does | **Not constrained** — graphlore cannot see inside it; a plugin is asked to check `api.offline()` |
 | HTTP transports | Inbound only (the server listens) | Unchanged |
 | OAuth on HTTP (`GRAPHLORE_AUTH_ISSUER`, the `remote` extra) | At the first token: the provider's metadata (RFC 8414 / OpenID discovery) and its signing keys (JWKS), then the keys again when they change (cached an hour) | Refused at start-up: the server exits with the reason |
 
 What graphlore enforces is its own side: it refuses the calls above and sets the
 Hugging Face offline flags for itself and its children. What a custom backend
-does beyond that is its own. For a guarantee, pair the switch with
+or a plugin does beyond that is its own. For a guarantee, pair the switch with
 a network policy (an egress firewall, a container without a route out). The
 boot banner on stderr prints `egress=offline` or `egress=on-demand`.
 
@@ -299,29 +346,38 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_PROJECT_DIR` | `.` | Project root to extract the graph from |
 | `GRAPHLORE_PROJECT_FROM_CLIENT` | off | `1`: the project is not the working directory but the client's: its first workspace root (MCP `roots/list`, asked on the first tool call), else the directory `graphlore_project` is given; until then every other tool answers `code: project_unknown`. Ignored when `GRAPHLORE_PROJECT_DIR` is set. The [plugin](#plugins-for-other-clients) of a client that starts the server in the plugin's own directory sets it |
 | `GRAPHLORE_OUT_DIR` | `graphlore-out` | Output folder name |
+| `GRAPHLORE_GRAPHS` | _(unset)_ | Other projects' graphs read with this one, `name=DIR` pairs separated by commas; their files are read from `DIR` ([graphs built apart](workspace.md#graphs-built-apart-graphlore_graphs)) |
 | `GRAPHLORE_ENGINE` | `auto` | What `graphlore_build` extracts with: `auto` and `native` both mean graphlore's native engine (the `graphlore-engine` package; an error when it is not installed). `graphify` was removed in 0.9.0 and is an error that says so, as is another value. See [The native engine](#the-native-engine) |
 | `GRAPHLORE_TIMEOUT` | `600` | Native build timeout (seconds) |
+| `GRAPHLORE_COMMUNITY_RESOLUTION` | unset | Leiden's resolution for the communities a build or `cluster_only=True` detects, `0.1` to `10`: above 1 more and smaller ones, below 1 fewer and larger ones. Unset keeps the one the previous graph was detected with (written in its header), else `1`; a value outside the range builds nothing. Needs graphlore-engine 0.5.87 ([Communities](concepts.md#communities)) |
 | `GRAPHLORE_VENDOR` | unset | `1` also reads a Go module's `vendor/` directory (one with `vendor/modules.txt` beside a `go.mod`), which a build leaves out: copies of other projects' code, often more than the project's own. The build reply names the directories left out and how many source files they hold; without them, imports of vendored packages are external modules |
 | `GRAPHLORE_RESTRICT_PATHS` | `0` | Confine `graphlore_build`'s `path` to the project dir (auto-on for HTTP) |
 | `GRAPHLORE_TRANSPORT` | `stdio` | `stdio` \| `streamable-http` \| `sse` |
 | `GRAPHLORE_HOST` | `127.0.0.1` | Bind host for HTTP transports |
 | `GRAPHLORE_PORT` | `8000` | Bind port for HTTP transports |
 | `GRAPHLORE_API_KEY` | _(unset)_ | Require `Authorization: Bearer <key>` on HTTP transports |
+| `GRAPHLORE_REQUIRE_AUTH` | _(unset; `1` in the Docker image)_ | Refuse to start an HTTP transport on a non-loopback host with neither `GRAPHLORE_API_KEY` nor OAuth |
 | `GRAPHLORE_AUTH_ISSUER` | _(unset)_ | OAuth on HTTP transports: the provider's issuer URL ([OAuth for remote clients](#oauth-for-remote-clients)) |
 | `GRAPHLORE_AUTH_RESOURCE_URL` | _(unset)_ | OAuth: this server's public URL, which a token's `aud` must be |
 | `GRAPHLORE_AUTH_SCOPES` | _(unset)_ | OAuth: scopes every token must carry, comma-separated |
 | `GRAPHLORE_STATELESS_HTTP` | off | `1`: streamable HTTP with no session, each request answered on its own (no roots, no sampling). See [Transport](#transport-stdio-default-optional-http) |
 | `GRAPHLORE_JSON_RESPONSE` | off | `1`: streamable HTTP answers with a JSON body instead of an SSE stream |
 | `GRAPHLORE_ALLOWED_HOSTS` | _(unset)_ | DNS-rebinding `Host` allowlist for HTTP (comma-separated, `:*` port wildcards; `*` disables). Unset = SDK default: loopback-only when bound to loopback |
-| `GRAPHLORE_TOOLSET` | `lean` | `lean` (12 core exploration tools) \| `full` (all 33) \| `locate` (minimal locate-first surface; falls back to `lean` when the configured backend is unavailable). See [Which toolset](#which-toolset) |
+| `GRAPHLORE_TOOLSET` | `lean` | `lean` (12 core exploration tools) \| `full` (all 35) \| `locate` (minimal locate-first surface; falls back to `lean` when the configured backend is unavailable). See [Which toolset](#which-toolset) |
 | `GRAPHLORE_TOKENIZER` | _(heuristic)_ | `tiktoken` → exact token counts (needs the `[tiktoken]` extra); else chars/3.5 estimate |
+| `GRAPHLORE_PLUGINS` | _(none)_ | The [plugins](plugins.md) to load: installed ones by name (entry point group `graphlore.plugins`), `all`, or `name=package.module:register`; comma-separated. Unset, empty or `off` loads none. Read at start-up; `graphlore plugins` says what each adds or why it did not load |
 | `GRAPHLORE_SEMANTIC_BACKEND` | _(auto)_ | Search backend of `graphlore_locate` and the duplication scan: unset / `auto` / `builtin` → the built-in index; or `module.path:Factory` implementing `search`/`find_related` (its module is checked at boot, the factory at the first call) |
 | `GRAPHLORE_EMBED_MODEL` | `minishlab/potion-code-16M-v2` | The built-in index's dense tier (`[embed]` extra): a Hugging Face model id, a local model directory, or `off` for BM25 only |
 | `GRAPHLORE_EMBED_LOAD_TIMEOUT` | `20` | Seconds a search call waits for the embedding model to load (on first use, its download) before it answers with BM25 alone and says so; the load goes on in the background and a later call uses the model. `0` never waits |
-| `GRAPHLORE_CACHE_DIR` | `$XDG_CACHE_HOME/graphlore` (`~/.cache/graphlore`) | Where the built-in index keeps chunk vectors between runs, and `graphlore hook` its index of the graph's names (one file per project; never inside the project); `off` keeps them in memory only |
+| `GRAPHLORE_CACHE_DIR` | `$XDG_CACHE_HOME/graphlore` (`~/.cache/graphlore`) | Where the built-in index keeps chunk vectors between runs, `graphlore hook` its index of the graph's names, and `graphlore_package_apis` and graph.html's packages each source file's package uses by the hash of its bytes (one file per project; never inside the project); `off` keeps them in memory only |
 | `GRAPHLORE_HOOKS` | on | `0`: `graphlore hook` (the Claude Code plugin's hooks, `graphlore setup claude-code --with-hooks`) says nothing. A graph.json over 256 MiB is not read by a hook (its notes need the name index built from it). See [Claude Code](clients.md#claude-code) |
 | `GRAPHLORE_SEARCH_KERNEL` | _(auto)_ | `python` forces the built-in index's reference kernel and store even when the native engine's are installed (the kernel from graphlore-engine 0.5.80, the store from 0.5.86) |
-| `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory, `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
+| `GRAPHLORE_SCIP` | `auto` | SCIP index files to check the graph against ([concepts](concepts.md#a-compilers-answer-scip-indexes)): `auto` reads `index.scip` at the project root or in the output directory and every `graphlore-out/scip/*.scip` (what `graphlore scip --run` writes), `off` none, or a comma-separated list of paths inside the project (one per Go module: [Go and C#](concepts.md#go-and-c)) |
+| `GRAPHLORE_SCIP_TIMEOUT` | `1800` | Seconds `graphlore scip --run` lets one indexer run before it stops it |
+| `GRAPHLORE_FORGE_TOKEN` | _(unset)_ | `graphlore review --post`: the token that writes the comment (on GitLab, one with the `api` scope; elsewhere `GITHUB_TOKEN` / `GITEA_TOKEN` stand in). Read from the environment only, never printed ([Posting the report](review.md#posting-the-report---post)) |
+| `GRAPHLORE_FORGE_API` | _(unset)_ | `graphlore review --post` on a CI that does not say: the forge's API root (`https`) |
+| `GRAPHLORE_FORGE_REPO` | _(unset)_ | `graphlore review --post`: the repository (`owner/name`, or GitLab's project id or path) |
+| `GRAPHLORE_FORGE_PR` | _(unset)_ | `graphlore review --post`: the pull request's number, or the merge request's iid |
 | `GRAPHLORE_VIZ` | on | `0`: no `graph.html` after a build, `cluster_only` or `graphlore_prune` (`graphlore_build(viz=False)` for one build); `graphlore_set_labels(regenerate=True)` still writes the page it is asked to |
 | `GRAPHLORE_WATCH` | `0` | Filesystem watcher: auto re-sync on structural changes (`[watch]` extra) |
 | `GRAPHLORE_WATCH_DEBOUNCE` | `2.0` | Watcher debounce window (seconds) |

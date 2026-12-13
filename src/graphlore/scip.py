@@ -6,10 +6,12 @@ SCIP (https://github.com/sourcegraph/scip) is the index format of
 ``scip-go``, ``scip-clang``, ``scip-dotnet`` and others: per document, every
 occurrence of a symbol with its range and roles (definition, import, read,
 write). graphlore reads it to check its own graph against a compiler's answer
-(``resolve._precise``); it never runs an indexer and never reaches the network.
+(``resolve._precise``); it never runs an indexer and never reaches the network
+(``scip_index`` names and, from the command line only, runs them).
 
 Which files: ``GRAPHLORE_SCIP`` — ``auto`` (the default: ``index.scip`` at the
-project root or in the output directory, when there is one), ``off``, or a
+project root or in the output directory, and every ``*.scip`` of the output
+directory's ``scip/``, which ``graphlore scip --run`` writes), ``off``, or a
 comma-separated list of paths inside the project. The protobuf is decoded here
 (the field numbers are ``scip.proto``'s), so no ``protobuf`` package is needed;
 a file that is not an index is skipped and named in ``errors``.
@@ -711,6 +713,11 @@ def index_files(project: Path | None = None) -> list[Path]:
         return []
     if raw.lower() == "auto":
         cands = [root / DEFAULT_NAME, *(root / n / DEFAULT_NAME for n in config.out_dir_names())]
+        # what `graphlore scip --run` writes: one index per build unit
+        for n in config.out_dir_names():
+            made = root / n / "scip"
+            if made.is_dir():
+                cands += sorted(made.glob("*.scip"))
     else:
         cands = [root / p.strip() for p in raw.split(",") if p.strip()]
     out: list[Path] = []

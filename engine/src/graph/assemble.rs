@@ -86,6 +86,26 @@ pub fn resolve_parents(defs: &[Def], emitted: &[bool]) -> Vec<Option<usize>> {
     out
 }
 
+/// The definitions in the order they are written, but each after the one it
+/// hangs off: an owner found after its members (Lua's `local M = {}`, read
+/// once the chunk is, or a Go type declared below its methods) comes first,
+/// so they have its id.
+fn parents_first(parents: &[Option<usize>]) -> Vec<usize> {
+    let mut done = vec![false; parents.len()];
+    let mut out = Vec::with_capacity(parents.len());
+    for i in 0..parents.len() {
+        let mut chain = Vec::new();
+        let mut at = Some(i);
+        while let Some(x) = at.filter(|&x| !done[x]) {
+            done[x] = true;
+            chain.push(x);
+            at = parents[x];
+        }
+        out.extend(chain.into_iter().rev());
+    }
+    out
+}
+
 fn def_label(d: &Def, method: bool) -> String {
     if d.kind.is_callable() {
         if method {
@@ -192,7 +212,8 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
         let mut node_ids: Vec<Option<Arc<str>>> = vec![None; defs.len()];
         let mut chains: Vec<Vec<String>> = vec![Vec::new(); defs.len()];
 
-        for (i, d) in defs.iter().enumerate() {
+        for i in parents_first(&parents) {
+            let d = &defs[i];
             if !emitted[i] {
                 continue;
             }
@@ -211,7 +232,7 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
             // (`declaration`: a C/C++ prototype, or a method declared in its
             // class: its body is another node's, the one a use of its name
             // resolves to)
-            nodes.push(AnyNode::Typed(Node::def(
+            let mut node = Node::def(
                 id.clone(),
                 label,
                 source.clone(),
@@ -221,7 +242,12 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                 lang,
                 d.region_start,
                 (d.is_test, d.decl_only, spanned(d)),
-            )));
+            );
+            let rare = d.rare();
+            if rare.sync.is_some() || rare.guarded_by.is_some() {
+                node.set_sync(rare.sync.as_deref(), rare.guarded_by.as_deref());
+            }
+            nodes.push(AnyNode::Typed(node));
 
             let (source, relation) = match parent {
                 Some(p) => {

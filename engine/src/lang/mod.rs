@@ -17,9 +17,12 @@ use crate::generic;
 mod c_family;
 mod csharp;
 mod ecma;
+pub(crate) mod elixir;
 mod go;
 mod java;
 mod kotlin;
+pub(crate) mod lua;
+pub(crate) mod objc;
 mod php;
 mod python;
 mod ruby;
@@ -45,6 +48,9 @@ pub enum Lang {
     Cpp,
     Ruby,
     Php,
+    Lua,
+    Elixir,
+    ObjC,
 }
 
 pub struct LangSpec {
@@ -74,9 +80,7 @@ pub static SPECS: &[LangSpec] = &[
     LangSpec {
         lang: Lang::JavaScript,
         name: "javascript",
-        // (a Vue component is its `<script>`: JavaScript unless its `lang`
-        // says TypeScript, `Ecma::refine`)
-        extensions: &["js", "mjs", "cjs", "jsx", "vue"],
+        extensions: &["js", "mjs", "cjs", "jsx"],
         grammar: grammar!(tree_sitter_javascript::LANGUAGE),
     },
     LangSpec {
@@ -157,6 +161,24 @@ pub static SPECS: &[LangSpec] = &[
         extensions: &["php"],
         grammar: grammar!(tree_sitter_php::LANGUAGE_PHP),
     },
+    LangSpec {
+        lang: Lang::Lua,
+        name: "lua",
+        extensions: &["lua"],
+        grammar: grammar!(tree_sitter_lua::LANGUAGE),
+    },
+    LangSpec {
+        lang: Lang::Elixir,
+        name: "elixir",
+        extensions: &["ex", "exs"],
+        grammar: grammar!(tree_sitter_elixir::LANGUAGE),
+    },
+    LangSpec {
+        lang: Lang::ObjC,
+        name: "objc",
+        extensions: &["m"],
+        grammar: grammar!(tree_sitter_objc::LANGUAGE),
+    },
 ];
 
 impl Lang {
@@ -182,6 +204,9 @@ impl Lang {
             Lang::C | Lang::Cpp => &c_family::CFamily,
             Lang::Ruby => &ruby::Ruby,
             Lang::Php => &php::Php,
+            Lang::Lua => &lua::Lua,
+            Lang::Elixir => &elixir::Elixir,
+            Lang::ObjC => &objc::ObjC,
         }
     }
 
@@ -202,6 +227,11 @@ fn extension(rel: &str) -> Option<String> {
 /// The language of a file, from its extension; `src` refines it (a `.h` that
 /// reads as C++). `None` for anything no module reads.
 pub fn detect(rel: &str, src: Option<&[u8]>) -> Option<Lang> {
+    // (a Vue, Svelte or Astro component: its scripts' language,
+    // `component.rs`)
+    if let Some(kind) = crate::component::kind(rel) {
+        return Some(src.map_or(Lang::JavaScript, |s| crate::component::script_lang(kind, s)));
+    }
     let ext = extension(rel)?;
     let lang = SPECS.iter().find(|s| s.extensions.contains(&ext.as_str()))?.lang;
     if let Some(src) = src {
@@ -252,6 +282,15 @@ pub trait LanguageModule: Send + Sync {
     /// answer excludes its whole subtree from definitions and references.
     fn enabled(&self, _node: Node, _src: &[u8]) -> bool {
         true
+    }
+
+    /// Whether `enabled` can answer false for any node of `src`. A walk
+    /// asks it once and skips `enabled` when it cannot: Rust's reads the
+    /// attributes before each node, and finding a node's previous sibling
+    /// costs a walk down from the root, which made a file of large `impl`
+    /// blocks quadratic.
+    fn may_disable(&self, _src: &[u8]) -> bool {
+        false
     }
 
     /// Whether a definition the generic rule finds is only a scope: no node,

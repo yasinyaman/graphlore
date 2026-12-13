@@ -6,7 +6,507 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **graphlore asked about itself: `benchmarks/dogfood.py`.** It runs this
+  checkout's graphlore, with the engine built from its own `engine/` (it
+  refuses the PyPI wheel, which carries the same version number until a
+  release), on this repository: it builds the graph, then asks questions whose
+  answers the repository states (the module layering, where a definition span
+  is found, what reaches `_resolve_in_project`, which tests exercise
+  `_frame_repo_text`, who calls `_load_graph`, a question about the
+  incremental resolver), checks each answer and prints its time and tokens.
+  `.graphlore-layers.json` writes AGENTS.md's module order down as layer
+  rules, so `graphlore_layers` and `graphlore report` check it on this
+  repository: 97 imports, no violation. AGENTS.md now says to use graphlore's
+  tools on graphlore and to treat a wrong, empty or slow answer as a finding.
+- **`graphlore_build` takes `as_json`**, like the other tools: the build's
+  report, a re-clustering and every refusal come back as one JSON object.
+- **Plugins: third-party code that adds to graphlore** (`docs/plugins.md`). A
+  plugin is a `register(api)` function, found by an entry point of the
+  `graphlore.plugins` group or named as `name=package.module:register`, and
+  loaded only when `GRAPHLORE_PLUGINS` names it (`all` for every installed
+  one; unset, nothing loads). Through `api` (`server.PluginAPI`, plugin API 1)
+  it adds MCP tools named `<plugin>_...`, which go through graphlore's own
+  registration (structuredContent, isError, `project_unknown`) and meet the
+  same rules as graphlore's tools, now held in one place (`plugin.check_tool`);
+  prompts; resources under `graphlore://plugin/<plugin>/`; a section of
+  `graphlore report`, escaped like repository text, whose findings join the
+  register as `plugin:<name>:<kind>`; a section of `graphlore review`; and
+  edges, which join the resolved edges every node tool walks at read time,
+  each with `resolved_by: "plugin:<name>"`, and are never written to
+  graph.json. A plugin is loaded whole or not at all: one that breaks a rule
+  or raises is named on stderr with the reason and the server starts without
+  it. Every toolset keeps a plugin's tools, the server's instructions name
+  them, and the boot line names the plugins loaded. `graphlore plugins` lists
+  the installed plugins, the enabled ones and what each adds, or why it did
+  not load. `examples/plugin-markers` is a complete one: TODO / FIXME comments
+  as a tool and a report section, and the dependencies a `graphlore: uses`
+  comment declares as edges.
+- **`graphlore check`: the repository's quality gate for CI.** It reads the
+  whole repository the way `graphlore report` does, with every row of each
+  kind of its register (import cycles, layer rules, unreferenced code,
+  identical bodies, shared state, …), and exits 1 on a finding of a kind
+  `--fail-on` names (default `high`; kinds, severities, `all`, `none`). With
+  `.graphlore-baseline.json` (`--update-baseline` writes it) only a finding the
+  baseline does not hold fails, so a codebase with old cycles can still stop a
+  new one; a finding is keyed by what it is, never by a line, so moving code
+  keeps it the same finding, and the file is the same bytes for the same
+  findings. A kind named by name that the project gives no way to check (no
+  `.graphlore-layers.json`, a history too short) is exit 2, never a silent
+  pass. Formats: text, JSON, SARIF 2.1.0 (GitHub code scanning) and GitLab's
+  Code Quality report (the merge request widget, no token). `docs/check.md`.
+- **`graphlore review --post`: one comment on GitHub, Gitea, Forgejo or
+  GitLab**, found again by `<!-- graphlore-review -->` and updated on each
+  push. Where to post is read from the CI's own variables (`GITHUB_API_URL`,
+  which Gitea's and Forgejo's runners set too; GitLab's `CI_API_V4_URL`,
+  `CI_MERGE_REQUEST_IID`), or from `GRAPHLORE_FORGE_API`, `_REPO`, `_PR` on
+  another CI. The token comes from the environment only
+  (`GRAPHLORE_FORGE_TOKEN`, else `GITHUB_TOKEN` / `GITEA_TOKEN`; on GitLab a
+  token with the `api` scope, since the job token cannot write notes) and is
+  never printed; the API root must be `https`. A line of a GitLab note that
+  starts with `/` is escaped, so nothing the review quotes runs as a quick
+  action. A comment that cannot be written (a fork's read-only token) is a
+  warning and never changes the exit code; `GRAPHLORE_OFFLINE=1` refuses it.
+- **`graphlore review --fail-on unreferenced`**: a definition the change
+  writes that nothing refers to fails the gate, and the report lists it under
+  "New definitions nothing refers to".
+- **`graphlore scip`: the SCIP indexer of each build unit, and `--run` to make
+  the index.** It finds the units by their build files (Python at the root,
+  each `tsconfig.json` or `package.json`, each `go.mod`, Cargo, Maven, Gradle,
+  sbt, `.sln` / `.csproj`, `compile_commands.json`) and prints each one's
+  indexer, the exact command, whether it is on `PATH` and whether its index is
+  there. `--run` runs the installed ones (an argv list, no shell, a time limit
+  of `GRAPHLORE_SCIP_TIMEOUT` seconds) and writes `graphlore-out/scip/<unit>.scip`,
+  keeping the last good index when one fails. Kotlin, PHP, Ruby and Swift get
+  the reason there is no simple path. It runs the project's build, so it is a
+  command and never a tool, and `GRAPHLORE_OFFLINE=1` refuses `--run`.
+- **The Action takes `scip`, `check`, `check-fail-on` and `baseline`**, and
+  gives `check-exit-code` and `sarif` (for `github/codeql-action/upload-sarif`).
+  Its comment is now written by `graphlore review --post`, so the same Action
+  runs on Gitea and Forgejo runners.
+- **`examples/ci/gitlab-ci.yml` and `examples/ci/gitea-workflow.yml`**: a
+  review note and a Code Quality report on GitLab, the Action on Gitea and
+  Forgejo.
+- **Concurrency context in every language the engine reads** (native engine
+  0.5.87): Python, Kotlin, Scala, Swift, Ruby, JavaScript / TypeScript and
+  PHP join Go, Java, C#, Rust, C and C++. Threads, tasks and locks written as
+  library calls handed a closure (`threading.Thread(target=f)`, `with lock:`,
+  `thread { … }`, `lock.withLock { … }`, `Future { … }`, `synchronized { … }`,
+  `queue.async { … }`, `Task { … }`, `defer { lock.unlock() }`,
+  `Thread.new { … }`, `m.synchronize { … }`, `$runtime->run(fn)`) give
+  `spawns` edges and `concurrent` / `locked` keys, and their synchronizing
+  types `sync`; a Swift actor's property is `sync: actor`. An asyncio, trio
+  or anyio task and a Swoole coroutine are a new context, `coroutine`, which
+  `graphlore_race_candidates` does not count as another thread
+  (`cooperative`); JavaScript and PHP threads share no memory, so their state
+  is never a candidate (`shared_nothing`), and the reply says so. Kotlin and
+  Scala `volatile` counts as Java's does. On okhttp, puma and Alamofire, 20,
+  55 and 19 candidates; `languages_not_read` is now empty for every language
+  the engine parses.
+- **Concurrency context on shared state, in Go, Java, C# and Rust (native
+  engine 0.5.87, graph schema 8).** The engine reads off the syntax where code
+  runs on another goroutine, thread or task (`go func(){…}()`, `go worker()`,
+  `new Thread(…)`, an executor's `submit` / `execute`, `CompletableFuture.runAsync`,
+  `Task.Run`, `Task.Factory.StartNew`, `Parallel.*`, `ThreadPool.QueueUserWorkItem`,
+  `thread::spawn`, `tokio::spawn`, `spawn_blocking`, a scope's `s.spawn`), where
+  a lock is held (`mu.Lock()` … `mu.Unlock()` or to the block's end after
+  `defer`, `synchronized`, `lock`, `l.lock()` … `l.unlock()` with
+  try/finally, `[MethodImpl(MethodImplOptions.Synchronized)]`, a Rust guard
+  from `.lock()` / `.write()` / `.read()` to its block's end or `drop`) and
+  what is unsafe code (C# and Rust). A `reads` / `writes` edge says so in extra
+  keys, only when set: `concurrent` (`goroutine` / `thread` / `task`) when a
+  site runs in a spawned closure, `locked` when every site holds a lock (the
+  lockset of Eraser, as one boolean), `unsafe` when a site is unsafe code,
+  `fresh` when every site writes through a local that holds an object made
+  in its function and handed nowhere yet (`h := new(Host); h.Port = 1`). A
+  function handed to a spawn, or called in a spawned closure, gets a
+  `spawns` edge beside the call
+  (`context` = what runs it; community detection does not read it, and
+  `graphlore_impact(relations="calls")` walks it). A state node declared with
+  a type that synchronizes itself says so in `sync` (`mutex`, `atomic`,
+  `channel`, `concurrent`, `once`, `thread_local`, `volatile`), and Java's
+  `@GuardedBy("x")` in `guarded_by`. Edges and nodes of code with none of this
+  are written byte for byte as before. `engine.SUPPORTED_SCHEMAS` reads 8.
+- **`graphlore_race_candidates`**, the 34th tool (in `full`, not `lean`):
+  the state of those four languages that is written somewhere, touched from
+  another thread (a site in a spawned closure, or a definition that a spawned
+  function or a web handler reaches within 4 calls) and not always under a
+  lock, with no synchronizing type and no `@GuardedBy`, strongest first. Each
+  row gives its writers and readers with `file:line`, which sites are
+  concurrent and unlocked, how each was reached (`via`: the entry, what spawns
+  it, the hops) and why it ranks where it does; `left_out` counts what was
+  skipped and why (`all_locked`, `sync:<kind>`, `guarded_by`, a `volatile`
+  state only stored to, a Rust state with no unsafe write, a field touched
+  by one definition alone that never runs beside itself: `one_toucher`, one
+  written only through fresh objects: `fresh_writes`). Leads to confirm
+  with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
+  built before schema 8 is answered with `code: rebuild`. `languages_not_read`
+  names the languages whose state the graph holds and the tool cannot judge;
+  on a graph with none it reads, the reply says it could give no candidate
+  and that this is no evidence of no race, rather than "no candidates".
+- **`graphlore_impact(relations="dataflow")`: where a written value goes.**
+  The walk follows only a definition's writes to the variables, fields,
+  files or tables it writes, the code that reads them, what that code
+  writes, and on (`direction="dependencies"`: where what it reads came from);
+  no caller, other writer or containment comes in between. On resty,
+  `WeightedRoundRobin.Feedback` gives 7 rows where `shared_state=True` gave
+  16. The reply's header says "take data from" / "give data to", and
+  `dataflow_note` says what the walk does not follow (objects of one type
+  share a field's node; values passed through parameters, return values and
+  locals). Every row of a `reads` / `writes` / `written_by` step, with any
+  `relations`, now carries `access` (the edge's context: `assign`,
+  `augmented`, `mutate`, `read`, …) and the engine's `concurrent`, `locked`,
+  `unsafe` and `fresh` when set.
+- **Concurrency context in C and C++ too** (native engine 0.5.87): a
+  function handed to `pthread_create`, `thrd_create`, `CreateThread`,
+  `_beginthreadex`, `std::thread` / `std::jthread` (called, declared or
+  made with `new`) or `std::async` is a `spawns` edge, a lambda there a
+  spawned closure; a lock is held between a call whose name ends in `lock`
+  and the call that lets the same lock go in the same block
+  (`pthread_mutex_lock(&m)` … `pthread_mutex_unlock(&m)`, `ngx_shmtx_lock`,
+  `m.lock()` … `m.unlock()`), after an `if` that leaves when the lock, or a
+  trylock, fails, and to the block's end after a C++ guard
+  (`std::lock_guard`, `std::unique_lock`, `std::scoped_lock`, `MutexLock`).
+  `pthread_mutex_t`, `std::mutex`, `std::atomic<…>`, `_Atomic`,
+  `ngx_atomic_t`, `thread_local` / `__thread` and `once_flag` give a state
+  node its `sync`, and clang's `GUARDED_BY(mu)` its `guarded_by`.
+  `graphlore_race_candidates` reads C and C++, and counts `volatile` as
+  synchronization only in Java and C#. On nginx: the thread pool's spawn,
+  772 locked state edges, 51 candidates; leveldb 44 `guarded_by`; cpr 21
+  spawns (`docs/engine-rules.md`, section 66).
+- C++: `T x(f);` in a function body, where `f` names a function of the file
+  and no type, is a variable of type `T` built with `f`, not the function
+  declaration the grammar reads: `std::thread t(worker);` (conformance case
+  `cpp/declaration-with-a-function-argument-is-a-variable`).
+- **Lua's definitions are in the graph** (native engine 0.5.87; the first
+  of the languages to come: Lua and Elixir, then by enterprise use
+  Objective-C, Dart, Groovy, VB.NET, F#, Apex, PowerShell, Bash,
+  Terraform/HCL, T-SQL, R and COBOL, each read first for its definitions,
+  then its imports, then its calls). A `.lua`
+  file's functions are nodes with their spans and containment: `function
+  f()`, `local function f()`, `local f = function()`, and `function M.f()` /
+  `function M:f()` as methods of `M`, named `f` (`M:f` is `M.f` with an
+  implicit `self`). The spans are `spans.py`'s, and a test holds them equal.
+  Its calls are not read yet; it is no longer counted in `not_read`
+  ([docs/engine-rules.md](docs/engine-rules.md#s74)).
+- **Elixir's definitions are in the graph** (native engine 0.5.87; the
+  second of the four languages, its first phase). An `.ex` or `.exs` file's
+  modules and functions are nodes with their spans and containment:
+  `defmodule`, `defprotocol`, `defimpl P, for: T` (the module `P.T`), and
+  `def`, `defp`, `defmacro`, `defmacrop`, `defguard`, `defguardp`,
+  `defdelegate`, each clause its own node, `defp` private. Every Elixir
+  definition is a macro call, which no rule read before, in `spans.py`
+  either: the same rule is now in both, and a test holds them equal. A
+  function's region takes in the `@doc`, `@spec` and `@impl` above it. Its
+  calls are not read yet (its `alias` and `import` since the second phase,
+  below); it is no longer counted in `not_read`
+  ([docs/engine-rules.md](docs/engine-rules.md#s76)).
+- **Lua's `require` is an import** (native engine 0.5.87, the second phase).
+  `require("a.b")`, `require "a.b"` and `require [[a.b]]` import the file
+  `a/b.lua` or `a/b/init.lua`, looked for from the project's root, then as a
+  path ending so (Neovim's `lua/`, `src/`); a name the project holds no file
+  for is an external package under its first segment (`socket.http` is
+  `socket`). `local m = require("m")` binds `m` to the module, `local f =
+  require("m").f` its field; a `require` written in a function runs
+  `deferred`; a `require` of a computed name is no import.
+  `graphlore_package_apis` reads Lua files too (a first segment that is a
+  `.lua` file's name or a directory above one is the project's own)
+  ([docs/engine-rules.md](docs/engine-rules.md#s75)).
+- **Lua's calls are read** (native engine 0.5.87, the third phase, its rules
+  read out of the Lua 5.4 manual and its parser by the rule sweep: 87 cases
+  in `benchmarks/conformance.py`). A call carries its whole path (`M.f()`,
+  `m:f()`, `M["f"]()`), so `m:run()` on a required module reaches that
+  module's `M.run`, never another module's `run`: a table a file binds
+  (`local M = {}`) is a `module` node with its functions as methods, and
+  `return M` is what `require` gives. Locals follow Lua's block scopes: a
+  `local function` is a name from its declaration to the end of its block,
+  a `local f = function` only past its statement, and a local hides a
+  global of its name; a `for`'s variables are names of its body. A
+  function handed to a call is an `indirect_call`, one held in a table or
+  returned a `references`; `_G.f` is the global and `require("m").f()` the
+  module's. Metatables are followed: `setmetatable(t, T)` gives `t` the
+  methods of `T` (and of what `T`'s `__index` chains to), so `obj:m()` on an
+  object a class's `new` made reaches that class's `m`; an operator is a
+  call of its metamethod (`a + b`, `a > b` as `b < a`) and calling a table
+  its `__call`, each only where the operand's type is known. `dofile` and
+  `package.loaded[…] = M` are not followed yet
+  ([docs/engine-rules.md](docs/engine-rules.md#s77)).
+- **Objective-C's messages are calls** (native engine 0.5.87, the third
+  phase). `[cart total]` calls Cart's `total` and `[Cart shared]` its class
+  method, found in the class, its categories and `@implementation`, its
+  protocols and its superclass; a class message no class method answers
+  names nothing. `@property` declares its accessors, so `cart.level = 2`
+  calls `setLevel:` and `cart.on` the `getter=isOn` it names; a bare name in
+  an instance method finds the class's instance variables (`_level` too)
+  before a file's functions. `@42`, `@[…]` and `@{…}` call their class's
+  factory, and `cart[0]` / `cart[key]` the subscript methods. 91 of the 106
+  rules read from clang's Objective-C semantic analysis hold; the 15 open
+  ones (an `id` receiver, protocols as a namespace of their own, `@selector`)
+  are listed in `docs/open-cases.md`
+  ([docs/engine-rules.md](docs/engine-rules.md#s82)).
+- **Objective-C's `#import` and `@import` are imports** (native engine
+  0.5.87, the second phase). A header is found as C finds one, then as
+  Xcode does: `#import "Item.h"` by the end of its path, `<Fw/X.h>` of the
+  project's own framework (a directory named `Fw`) is its `X.h` wherever
+  the sources keep it. Any other framework is an external package named
+  after it: `<UIKit/UIKit.h>` and `@import UIKit.UIView;` are both `UIKit`.
+  `@import Pay;` is the project's umbrella header `Pay/Pay.h` when it has
+  one. `graphlore_package_apis` reads Objective-C files too
+  ([docs/engine-rules.md](docs/engine-rules.md#s81)).
+- **Objective-C's definitions are in the graph** (native engine 0.5.87; the
+  first of the languages ordered by enterprise use, in its first phase). A
+  `.m` file, and a `.h` that writes `@interface` or `@protocol`, is read as
+  Objective-C: `@interface` and `@implementation` are the class, a category
+  (`@interface Cart (Totals)`) or extension (`@interface Cart ()`) adds to it
+  with no node of its own, `@protocol` is an interface, and a method is named
+  by its selector (`Cart.priceOf:withTax:`), `+` a class method, the doc
+  comment above it its region. Forward declarations, properties and
+  instance variables are no definitions. A line that is only a macro
+  (`NS_ASSUME_NONNULL_BEGIN`) is blanked before parsing. The spans are
+  `spans.py`'s, the same on all 343 files of AFNetworking and SDWebImage.
+  Imports and messages come next; `.mm` stays in `not_read`. The facts
+  cache format is 50 ([docs/engine-rules.md](docs/engine-rules.md#s80)).
+- **Elixir's calls are read** (native engine 0.5.87, the third phase; 93 of
+  the sweep's 101 cases hold). A function is its module, its name and its
+  arity: `Shelf.get()` after `alias Store.Shelf` is `Store.Shelf.get/0`,
+  `x |> dup()` is `dup/1`, `f(a, b \\ 1)` is both `f/1` and `f/2`. A local
+  call is the module's own function, else one an `import` in force brings
+  in (`only:` and `except:` read with their arities, the latest import of a
+  module deciding, a `_`-prefixed name only when listed); a `defp` only from
+  its own module. A capture `&Mod.f/1` is a `references` edge, `%Mod{}` and
+  `@derive` reference the module, `defdelegate … to:` calls its target,
+  `~x"…"` calls `sigil_x/2`, `defimpl` and `@behaviour` are `implements`.
+  Nothing is guessed by name: a variable called (`f.(x)`), a field read and
+  an external module name nothing. The facts cache format is 49 (an
+  import's `only:` / `except:`)
+  ([docs/engine-rules.md](docs/engine-rules.md#s79)).
+- **Elixir's rules, read by the rule sweep**: 101 cases in
+  `benchmarks/conformance.py`, each compiled by `elixirc`, from every section
+  of the Elixir v1.18.4 guides, `Kernel` and `Kernel.SpecialForms`
+  (`python benchmarks/rule_inventory.py --lang elixir --sections` reads none
+  as `not read`); 32 rules the engine does not follow are listed with their
+  reason ([docs/resolution-rules.md](docs/resolution-rules.md),
+  [docs/open-cases.md](docs/open-cases.md)).
+- **Elixir's `alias`, `import`, `require` and `use` are imports** (native
+  engine 0.5.87, the second phase). Each names a module by its full name,
+  and the import edge goes to the module that `defmodule` defines, whatever
+  file holds it: `alias MyApp.Accounts`, `alias MyApp.{Repo, Mailer}`,
+  `alias __MODULE__.Helpers`, `import MyApp.Util, only: [twice: 1]` (an edge
+  to `twice` itself). The first segment is expanded as the compiler expands
+  it: `alias MyApp.Accounts` then `alias Accounts.User` is
+  `MyApp.Accounts.User`, and a module nested in the one around names its
+  own. A module the project does not define is an external package under
+  its first segment (`use GenServer`, `import Ecto.Query` is `Ecto`); one
+  under a name the project's modules share (`MyApp.Gone`) is no package.
+  An alias written in a function is compiled with its module and runs
+  `module-level`. `graphlore_package_apis` reads Elixir files too (a first
+  segment one of the project's modules has is its own)
+  ([docs/engine-rules.md](docs/engine-rules.md#s78)).
+- **A merge driver for a committed graph, and graphs built apart read as
+  one.** `graphlore git-hooks install --merge-driver` registers `graphlore
+  merge-driver` (in the clone's `.git/config`, and a marked block of
+  `.gitattributes` naming `graphlore-out/graph.json` and `graph.html`): a
+  merge where both sides rebuilt keeps this side, and the `post-merge` hook
+  builds the merged tree's own graph, since a union of two graphs is one no
+  build writes ([docs/concepts.md](docs/concepts.md#keeping-the-graph-fresh)).
+  `GRAPHLORE_GRAPHS=name=DIR,...`, a setting of the server, reads other
+  projects' graphs with the project's: their nodes and files lead with the
+  name and their source is read from their own folder, confined there; an
+  external package the graphs share is one node, and an import of a package
+  another graph declares is joined to that package's node (`via_external`).
+  `graphlore_overview` lists the graphs and what was joined. Nothing else is
+  resolved across them: a workspace built as one still is
+  ([docs/workspace.md](docs/workspace.md#graphs-built-apart-graphlore_graphs)).
+- **`graphlore prs` and the `graphlore_prs` tool: the open pull requests
+  on the graph** ([docs/review.md](docs/review.md#the-open-pull-requests-graphlore-prs);
+  34 tools, `full` only). The open PRs of the repository on GitHub, read
+  through the `gh` CLI, with their checks and review decision, each one's
+  changed files looked up on the graph built here: the definitions in them,
+  their communities, and the files that depend on them within two hops.
+  The queue is sorted by the columns it names (ready, checks, review,
+  dependent files, files), never a score, and no model ranks it;
+  `--conflicts` adds the pairs of PRs that change the same file or reach the
+  same files, `prs N` shows one PR in full. Titles and branch names are
+  framed as repository text. It is the PR's files on the built graph, not
+  its diff (`graphlore review` remains the review of a checked-out range).
+  It is GitHub only, needs the network (a row in the network table; refused
+  under `GRAPHLORE_OFFLINE`), and says so when `gh` is missing or fails; in a
+  workspace each repository is asked in turn.
+- **A `Dockerfile` for the HTTP transport** ([docs/configuration.md](docs/configuration.md#docker)).
+  It serves one project, mounted read-only at `/project` with
+  `graphlore-out/` writable over it, on `0.0.0.0:8000` as an unprivileged
+  user; graphlore comes from the checkout with the `remote` extra and the
+  engine as its wheel, so no Rust enters the image. A new setting,
+  `GRAPHLORE_REQUIRE_AUTH`, which the image sets, stops the server at boot
+  when it would serve a non-loopback host with neither `GRAPHLORE_API_KEY`
+  nor OAuth; without it that case still only warns. CI builds the image and
+  checks both refusals; no image is published.
+- **`graphlore setup` knows OpenCode, Kilo Code, Factory Droid and Hermes
+  Agent** (15 clients). OpenCode's entry is its own shape (`mcp.servers`, a
+  `local` server whose `command` is one list, `environment`), Kilo Code's
+  the same under `mcp` with `enabled`, Droid's the common `mcpServers` in
+  `.factory/mcp.json`. Hermes keeps its servers in YAML, which graphlore
+  does not edit: `setup hermes` prints the block and `hermes mcp add`, and
+  `--write` refuses. Each format was read from the client's documentation
+  at a named commit ([docs/clients.md](docs/clients.md)); Kiro, Trae, Amp,
+  Antigravity, CodeBuddy, Devin CLI, Pi and Aider are listed there as not
+  written, with why.
+- **`graphlore_fetch` of a document heading returns its section.** A
+  Markdown or reStructuredText heading came back as its one heading line;
+  it is now the section it opens, its subsections included, to the line
+  before the next heading of the same or a shallower level (the
+  `end_line` the build records), marked `kind: "section"`. In a Markdown
+  file edited since the build the section is found again in the file as it
+  is now: the heading at the graph's line, or the one of the same text
+  nearest to it, with a `#` inside a fenced block, front matter and a rule
+  under a list item read as no heading; `span_mismatch` says when neither
+  is there. The rule is the engine's, and a test holds the two equal.
+- **The graph from a shell: `graphlore build`, `def`, `callers`,
+  `callees`, `chain`, `importers`, `tests`, `outline`, `query`, `path`,
+  `explain`** (`lookup.py`, [docs/cli.md](docs/cli.md)). A script, a CI job
+  or an agent with no MCP client can ask the graph one question and get one
+  `file:line` per line on stdout, notes on stderr, `--json` for one JSON
+  document, and exit codes to branch on: 0 an answer, 1 no graph, 3 a name
+  several definitions share (candidates on stderr, `--first` to take the
+  tools' pick), 4 no such node (with the closest names). Each command calls
+  the tool functions, so its answer is theirs. `graphlore build` is
+  `graphlore_build`, recording the build's working tree as the tool does,
+  which a hand-written hook running the engine did not.
+- **`graphlore git-hooks install`: the graph rebuilt after every commit,
+  branch switch, merge and rebase** (`githooks.py`,
+  [concepts](docs/concepts.md#keeping-the-graph-fresh)). It writes a marked
+  block into `post-commit`, `post-checkout`, `post-merge` and `post-rewrite`,
+  after what each already holds, that starts `graphlore build --update` in
+  the background: a branch switch rebuilds and a file checkout does not, a
+  rebase rebuilds once at its end, a linked worktree is left alone, one build
+  runs at a time and a commit made during one is built after it.
+  `GRAPHLORE_SKIP_HOOK=1` skips them, `status` says what is installed and
+  whether its interpreter still exists, `uninstall` leaves each file as it
+  was. In a workspace every repository gets them. It replaces the
+  post-commit script `docs/concepts.md` asked to paste by hand.
+- **`graphlore export graphml|cypher|mermaid|wiki|obsidian`: the graph in
+  formats other tools read.** GraphML for Gephi, yEd, Cytoscape and
+  networkx; `MERGE` statements for Neo4j (`cypher-shell -f`; graphlore
+  pushes nothing); `architecture.md`, Mermaid flowcharts of the communities,
+  the dependency edges between them and each community's most connected
+  nodes; a folder of Markdown pages joined by relative links; the same pages
+  as an Obsidian vault. Every format is deterministic, takes `--scope`,
+  names communities as the tools do, says what it cut, and escapes
+  repository text so a label never becomes markup or Cypher. A wiki or
+  vault folder holding files no export wrote is refused unless `--force`.
+- **`GRAPHLORE_COMMUNITY_RESOLUTION`: how fine the communities are.**
+  Leiden's resolution, from 0.1 to 10 (1 by default): above 1 more and
+  smaller communities, below 1 fewer and larger ones, for a build and for
+  `cluster_only=True`. The graph keeps the value in its header and a build
+  given none keeps the previous graph's, so an update writes what a full
+  build does; the build reply names a resolution other than 1. Needs
+  graphlore-engine 0.5.87, which takes `--resolution` on `build` and
+  `cluster`, records it in `graph.communities.resolution` and the community
+  report, and counts it in the input that decides whether the previous
+  communities are kept. Graphify's `--exclude-hubs` is not added:
+  `graphlore_god_nodes`' `scope` (`!path`) and its `pagerank` and
+  `betweenness` rankings cover leaving a utility hub out of the ranking.
+- **What the manifests declare is in the graph, beside what the code
+  imports.** Engine 0.5.87 (graph schema 8) reads `pyproject.toml` (PEP 621,
+  optional dependencies, dependency groups, build requirements, Poetry),
+  `package.json`, `Cargo.toml`, `go.mod`, `pom.xml`, `*.csproj`, `Gemfile`,
+  `*.gemspec`, `composer.json` and `build.gradle(.kts)`: each is a package
+  node (`type: "package"`, its ecosystem, the manifest as its file), with a
+  `depends_on` edge to each dependency it declares (its line, and a
+  `context` of `runtime`, `dev`, `optional`, `peer`, `build` or `indirect`)
+  and an `includes` edge to each file of its language under it. A declared
+  package is the same node an import of it makes (`PyYAML` is `yaml`,
+  `serde-json` is `serde_json`, by a table with its source), and a
+  dependency on a package of the project itself goes to that package. What
+  cannot be read without running anything (a `setup.py`, a version catalog's
+  `libs.x`, a Maven `${property}`) is counted in the build report's
+  `manifests.not_read`, never guessed. `graphlore_package_apis` gives each
+  package `declared` (manifest, line, context; `[]` when a manifest of the
+  importing file's language was read and names it nowhere) and the reply
+  `declared_never_imported`; `graphlore report` lists **packages imported
+  and declared in no manifest** and **dependencies no code imports**, both
+  low, with what neither can see (a plugin loaded by name, a command-line
+  tool, a type stub, an import that comes through another dependency). Both
+  are said only for Python, JavaScript/TypeScript, Rust and Go, whose
+  manifests name a package by what its imports write; a Maven, NuGet,
+  Composer or gem name is never called unused. Neither relation is a
+  dependency of the code (`_NON_DEPENDENCY_RELATIONS`: cycles, impact,
+  layers and surprises do not walk it), the analysis scope leaves package
+  nodes out with the external ones, and community detection does not weigh
+  them: a package node joins the community of its files, a declared package
+  nothing imports the one of its manifest, and every other node stays where
+  it was (on this repository, clustered from nothing with and without them:
+  the same partition).
+- **Svelte and Astro components are read, and a component is a definition
+  with the components its template uses.** Engine 0.5.87 reads a `.svelte`
+  or `.astro` file as a `.vue` one has been read since 0.12.0: as
+  JavaScript or TypeScript through its scripts (`<script>` blocks,
+  `lang="ts"` / `"tsx"`, Astro's front matter), every other byte blanked so
+  lines and columns stay the file's own; before, they were counted in
+  `not_read`. One rule reads all three (`component.rs`, which replaces
+  0.12.0's Vue reader): a `<script>` inside a Vue `<template>` block is
+  markup (nested `<template>` tags counted), one in an HTML comment or a
+  style sheet none, and a JSON or template `type` is no script. The
+  component is a definition
+  named after its file (`user-card.vue` is `UserCard`, `+page.svelte` is
+  `Page`) spanning it, and the default export of its module, and a component
+  its template uses (`<UserCard>`, Vue's `<user-card>`, `<Forms.Input>`) is
+  a `calls` edge from it (`context: template`) when the script imports that
+  name. `graphlore_package_apis`, the review tools, search and the span
+  engine read them too; `spans.py` blanks them the same way, and a test
+  holds its spans equal to the engine's. Not read: expressions in the
+  template, a component registered without an import, and aliases defined
+  only in a bundler's configuration (`vite.config.js`, Vue CLI's `@`,
+  SvelteKit's `$lib`).
+- **Comments that state a reason, and the decision records code cites.**
+  Engine 0.5.87 reads every comment, in all 14 languages, for a marker
+  written as is after its opener: `NOTE:`, `WHY:`, `HACK:`, `IMPORTANT:`,
+  `RATIONALE:`, `TODO:`, `FIXME:` (`TODO(name):` too). Each is a node
+  (`type: "rationale"`, its `marker`, its lines, the first 80 characters as
+  its label and the whole note in `text` when cut), going on over the
+  comment lines right under it, with a `rationale_for` edge to the
+  definition it is written above, else the innermost one that holds it,
+  else its file. What looks like a secret (`password=`, `token:` values, an
+  AWS, GitHub, Slack or OpenAI key, a private key header, a JWT, a long hex
+  or base64 run) is `[redacted]` in both. `ADR-12`, `ADR 0012` or `RFC 42`
+  in a comment or a Python docstring is a `cites` edge from that definition
+  to the one document of the project that is the record (a file named
+  `adr-…` / `rfc-…`, or under an `adr/`, `decisions/` or `rfcs/` directory,
+  whose name starts with the number, or whose first heading names it); a
+  record no document is, or several are, names nothing and is counted in
+  the build report's `rationale`. `graphlore_node_details` lists a
+  definition's notes (framed as repository text) under `rationale` and its
+  records under `cites`. Neither relation is a dependency: a note joins the
+  community of what it is about, and cycles, impact, layers and the rankings
+  do not walk them. On axum, gin and log4brains: 7, 1 and 40 notes, each on
+  the definition it is written for.
+- **The tables a project's `.sql` files define are in the graph, and the
+  code's SQL reaches them.** Engine 0.5.87 reads `.sql` files (counted as
+  not read before): a table or view a `CREATE` makes is a resource node
+  (`resource` / `kind` `table` or `view`) at that statement, with its
+  columns and every statement that creates, alters, indexes or drops it;
+  migrations apply in path order (`ADD COLUMN`, `DROP COLUMN`, `RENAME
+  COLUMN`, a table created again). A foreign key is a `references` edge, a
+  view's tables `reads` edges. A table a string of SQL or an ORM model in
+  code names (`"INSERT INTO users …"`) is that node, by its last part, so
+  `graphlore_impact` of a table lists the code that reads and writes it and
+  the tables whose keys reference it, even when one function alone touches
+  it. A name two schemas define joins no code and is counted. It is a
+  statement scanner, not a grammar: the tree-sitter SQL grammar loses a
+  MySQL dump's foreign keys and a T-SQL table, and the scanner reads MySQL,
+  Postgres, SQLite and T-SQL DDL. `graphlore_node_details` of a table lists
+  its columns and statements, `graphlore_fetch` gives its `CREATE`, and an
+  edited `.sql` file makes the graph stale. Not read: a schema written in
+  code (ORM migration classes, `schema.rb`, Prisma), `CREATE TABLE … AS
+  SELECT`'s columns, procedure and trigger bodies. On realworld-axum-sqlx:
+  5 tables, 31 columns, and 46 reads and writes from its handlers.
+
 ### Changed
+- **`graphlore_neighbors` says where each neighbor is.** A row carries the
+  neighbor's `file` and `line` when it has a place in the source, so the next
+  step can open it without another lookup (`graphlore_explain`'s connections
+  too, which share the rows). Found by `benchmarks/dogfood.py`: on graphlore
+  itself a caller came back as a bare label.
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the
   plugin adds order cancellation to the sample application in three turns
@@ -33,6 +533,162 @@ All notable changes to this project are documented here. The format is based on
   the config block written by hand, the commands for an older Claude Code) and
   `docs/tools.md` has "The graph in a browser" (what graph.html holds). The
   website's landing page links to the full list of questions.
+- **The architecture picture says what the engine does in a tool call**, not
+  only in a build: its search, span and graph kernels are called in process
+  (`engine.py`'s line and the arrow to `graphlore-engine`). It names omp among
+  the clients, and the audit report beside the review a terminal or a CI job
+  runs.
+- **The SCIP indexes `graphlore scip --run` writes are read with no setting**:
+  `GRAPHLORE_SCIP=auto` reads every `graphlore-out/scip/*.scip` beside
+  `index.scip`, each by its own root, so a repository of several Go modules or
+  languages needs no list.
+- **`graphlore_validate` says when no SCIP index was read** and the graph holds
+  a language an indexer covers (`scip_hint`: `graphlore scip`), and the
+  precision line when one was; `graphlore_freshness` names `graphlore scip
+  --run` for an index older than the code, and the report's "no compiler
+  index" line names `graphlore scip`.
+- **graphify is gone from the package's metadata**: the plugin manifests'
+  keyword is `code-graph`, `pyproject.toml` no longer links graphify's
+  repository, `graph.html` leaves the engine blank for a graph.json another
+  tool wrote instead of naming graphify, and `docs/configuration.md` describes
+  graphlore beside any other code-graph MCP server.
+- **`docs/comparison.md` read again from each project's own pages
+  (2026-12-12)**: codebase-memory-mcp's language count, GitNexus's
+  pull-request review offer and graphify's two licences, and graphlore's own
+  row with `check`, `--post` and `scip`.
+- **A method called on a new object, or on its own** (native engine 0.5.87).
+  A `calls` edge to a method says `receiver: "new"` when the object was made
+  just before it (`Builder().parse(s)`, a chain on one, a fresh local, what a
+  callable that gives back only new objects makes) and `receiver: "self"` for
+  a call on the caller's own object. `graphlore_race_candidates` leaves out a
+  field touched only by methods of its class that are only ever called so
+  (`confined` in `left_out`). A nested class's constructor (`Outer.Inner()`)
+  now makes a fresh local, and a Kotlin scope function's closure (`x?.let {
+  … }`) no longer ends one. okhttp's candidates go from 20 to 18.
+- **Kotlin: a name written alone as an argument is a value** (native engine
+  0.5.87): `append(host)` beside `fun host(h)` reads the property and is no
+  `indirect_call` (a function value is `::host`), and a named argument's label
+  (`HttpUrl(scheme = s)`) is no value. 189 wrong edges go on okhttp.
+- **A call inside a spawned closure, inside a closure run under its callee's
+  lock** is `locked` on its `calls` edge, not on the `spawns` edge beside it
+  (Alamofire: 3 edges).
+- **A lock held by the caller, or by the function a closure is handed to**
+  (native engine 0.5.87). A `calls` edge is `locked` when every site holds
+  a lock (never a function handed to a spawn), and `graphlore_race_candidates`
+  counts a definition every caller of which holds one as locked
+  (`caller_locked` in `left_out` and on a site). A function that calls a
+  closure it takes inside its own lock (`func write(_ c:) { lock.around {
+  c(&value) } }`, `@mutex.synchronize { yield }`) makes the accesses in a
+  closure handed to it `locked`. Alamofire's candidates go from 19 to 8,
+  puma's from 55 to 51; no edge changes.
+- **`fresh` writes in Python, Kotlin, Scala, Swift, JavaScript / TypeScript
+  and PHP** (native engine 0.5.87), read from the syntax: `new T(…)`, a
+  literal, and in Python, Kotlin and Swift a call `T(…)` of a class of the
+  same file or of a name in CapWords (`x = Box(); x.n = 1`). A local used
+  inside a closure written after its declaration is no longer fresh, in
+  every language (Go, Java and C# included): the closure can run after the
+  object has been handed on. Ruby is not read: `b.n = 1` is a method call
+  there. No edge changes, only the `fresh` key.
+- **A lock let go on a path that leaves is still held after it**, in every
+  language the engine reads for concurrency: `if err != nil { mu.Unlock();
+  return err }` no longer ends the locked range for the statements that
+  follow (a release in an `if`'s condition still does). On resty, 6 edges
+  more are `locked`, each read against the source; RestSharp, retrofit and
+  ripgrep unchanged.
+- **A data-flow walk stops at a field most of the project shares.**
+  `graphlore_impact(relations="dataflow")` lists a field or variable that
+  more than 50 definitions read (toward the writers: write) but does not walk
+  past it, and names each in `not_walked_past` with its count and in a line
+  under the rows. On nginx, `ngx_str_t.len` (487 readers) and
+  `ngx_str_t.data` (580) made every walk from a parser reach most of the
+  project at its second hop: `ngx_http_json_insert_path` gave 613 rows at two
+  hops, now 21 at three, all of them the JSON module's own data. More than 50
+  is past the 99th percentile of readers per state node on ten repositories
+  in six languages. Walked from such a field, the walk goes on as before.
+
+### Fixed
+- **`graphlore_package_apis` and `graphlore_routes` count a file the native
+  engine reads as read**, with or without the `[treesitter]` extra: their
+  `not_read` asked only whether a tree-sitter grammar parses it, so without
+  the extra a Kotlin, Lua, Elixir, Objective-C or Vue file whose packages the
+  engine had read was still listed as having no extractor.
+- **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The
+  refusal of a path outside the project came back as plain text, without
+  `isError`.
+- **graph.html's packages, and `graphlore_package_apis`, no longer read every
+  file again in each new process.** Each source file's package uses are kept
+  by the hash of its bytes in one file per project under
+  `GRAPHLORE_CACHE_DIR` (`~/.cache/graphlore/apis/`, never in the project;
+  `off` keeps them in memory only, as before), read only with the reader they
+  were written by (graphlore's `apis.py`, the engine's library, the Python
+  version). A build's page, `graphlore report` or the next session's server
+  parses only the files that changed: on this repository (8,600 nodes, 250
+  files) the packages section took 8.8 to 12 s on every new process and now
+  takes 0.24 s, or 1.6 s after its largest file changed. Files the engine
+  reads no language from (Markdown, configuration) are not handed to it any
+  more: it parsed each as a document to find no package in it (0.9 s here).
+  Answers are unchanged.
+- **The native engine reads a Rust file of large `impl` blocks in linear
+  time.** Every tuple-struct pattern (`Step::Def(…)`) walked the whole tree
+  to find the enum or struct it names, and every node asked tree-sitter for
+  its previous siblings, which walks down from the root again, to read its
+  `#[cfg(feature …)]` attributes: `engine/src/resolve/mod.rs` (20,000 lines,
+  one `impl` of 15,000) took 6.4 s to read, the longest file of a build and
+  of the packages section. The first enum or struct of each name is now found
+  once per tree, in the order the walk met them, and the attributes are read
+  only in a source that names a `feature`: 1.2 s, and a full build of this
+  repository takes 4.8 s instead of 8.7. Same facts on 2,209 Rust files (this
+  repository and the crates under `~/.cargo/registry`) and the same graph.json
+  byte for byte. It reaches users with the next release of graphlore-engine.
+- **The report's "A compiler-grade index (SCIP) … was read as well" line
+  listed nothing**: it read the counts one level too high in
+  `graphlore_validate`'s `resolved_edges`; it now names what was confirmed,
+  added and contradicted.
+- **Go, Rust, C#, Swift: writing a member of a field that holds its object by
+  value now writes the field too** (native engine 0.5.87), as `.` does in C:
+  `o.St.N = 1` with a Go `St Inner`, a Rust owned `st: Inner`, a C# `struct`
+  or a Swift `struct` property also writes `St`, and the variable at the root.
+  A pointer, reference, slice, map or class-typed member is not written
+  (`o.Ptr.N = 1` writes `N` only), nor any member in Java, Kotlin, Python,
+  JavaScript, PHP or Ruby, where every object is held by reference. On
+  ripgrep, 100 more `writes` edges: its builders' `config` and `opts`.
+- **Kotlin: `o.st.n = 1` writes `n` of the type `st` holds** (native engine
+  0.5.87). It wrote a member `n` of `o`'s own type; a chain with an index or a
+  call in the middle (`o.xs[0].n = 1`) now writes nothing rather than a guess.
+- **Python: a class attribute declared with a type alias has the aliased
+  class's members** (native engine 0.5.87): `Alias = Inner`,
+  `Alias: TypeAlias = Inner` and `type Alias = Inner`. The explicit form had
+  kept `TypeAlias` as the attribute's type and the `type` statement none, so
+  `o.st.n = 1` through such an attribute had no edge.
+- **C, C++: a member read or written through a field declared with the typedef
+  of an untagged struct or union now has its edge** (native engine 0.5.87).
+  nginx's `r->headers_in.host`, `h2c->state.length -= size` and
+  `f->u.stream.offset = 0` gave no `reads` / `writes` edge, so
+  `graphlore_impact(relations="dataflow")`, `graphlore_node_details` and the
+  shared-state tools could not see the request headers or the HTTP/2 and QUIC
+  parser state: the walk took a C alias for no type, and with no tag the alias
+  is the only definition that holds the members (ISO C 6.7.8). On nginx
+  1,371 writes and 2,930 reads more, the unresolved count down from 14,155 to
+  10,019; hiredis, cpr and leveldb unchanged, cJSON 2 reads more
+  (`docs/engine-rules.md`, section 64).
+- **C, C++: writing a member through `.` now also writes the member or
+  variable it is stored in** (native engine 0.5.87). `r->path.data = p`
+  gave a `writes` edge to `data` alone, so
+  `graphlore_impact("path", relations="dataflow", direction="dependencies")`
+  missed every function that set one of the request path's members. Each
+  enclosing member is now written too, with `context: "member"`, up to the
+  first `->`, `*`, subscript or call, past which the object is reached through
+  a pointer (`r->uri->len = 0` still writes `len` alone). On nginx 946 writes
+  more, hiredis 62, leveldb 43, cJSON 18, cpr 2 (`docs/engine-rules.md`,
+  section 65).
+- `benchmarks/polyglot.py` expected 33 tools; it expects 34 and now calls
+  `graphlore_race_candidates` on every repository.
+- `spans.py` took a C or C++ function-pointer variable (`static int
+  (*hook)(int);`) for a function; it now asks the declarator nearest the
+  name, as the native engine does, and the two give the same spans.
+- `graphlore_build` refusing a path outside the project under
+  `GRAPHLORE_RESTRICT_PATHS` now marks its result as an error (`isError`,
+  `code: "restricted"`); the refusal was returned as a plain reply.
 
 ## [0.13.0] - 2026-12-12
 

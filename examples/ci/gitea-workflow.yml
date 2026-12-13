@@ -1,0 +1,24 @@
+# graphlore on Gitea or Forgejo Actions: the same Action as on GitHub. Put
+# this file at .gitea/workflows/graphlore.yml (Gitea) or
+# .forgejo/workflows/graphlore.yml (Forgejo).
+#
+# The review is posted with `graphlore review --post`, which writes to the
+# forge's own API (GITHUB_API_URL, which the runner sets) with the job's
+# token. A runner whose token may not comment on pull requests needs a token
+# of its own in a secret, given as `token`.
+
+name: graphlore
+on: pull_request
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # pin a release tag: `--post` and `check` are in the releases after 0.13.0
+      - uses: https://github.com/yasinyaman/graphlore@master
+        with:
+          fail-on: cycle,layer
+          check: "true"             # the whole repository, against .graphlore-baseline.json
+          # token: ${{ secrets.GRAPHLORE_TOKEN }}

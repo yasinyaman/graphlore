@@ -18,6 +18,12 @@ use crate::refs::{import, is_extern, path_of, string_value};
 
 pub struct CFamily;
 
+/// `spans._OBJC_HEADER_MARK`.
+static OBJC_HEADER_MARK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^[ \t]*@(?:interface|protocol|implementation|class|end|import|property)\b")
+        .expect("valid regex")
+});
+
 /// `spans._CPP_HEADER_MARK`.
 static CPP_HEADER_MARK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -154,6 +160,13 @@ impl LanguageModule for CFamily {
     }
 
     fn refine(&self, lang: Lang, rel: &str, src: &[u8]) -> Option<Lang> {
+        // (an Objective-C header: `spans._OBJC_HEADER_MARK`, asked first)
+        if lang == Lang::C
+            && rel.to_ascii_lowercase().ends_with(".h")
+            && OBJC_HEADER_MARK.is_match(src)
+        {
+            return Some(Lang::ObjC);
+        }
         if lang == Lang::C
             && rel.to_ascii_lowercase().ends_with(".h")
             && CPP_HEADER_MARK.is_match(src)

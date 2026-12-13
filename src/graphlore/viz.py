@@ -1,7 +1,8 @@
 """graph.html: an offline, self-contained view of graph.json.
 
 graphlore writes it next to graph.json after every build, and again when
-community names change (a graph graphify wrote is drawn too).
+community names change (a graph.json another tool wrote is drawn too, its
+engine left blank).
 The page is one file: the drawing code is graphlore's own (``viewer.html``,
 canvas and plain JavaScript), the graph is embedded as JSON, and a Content
 Security Policy forbids every request, so opening it reaches no network.
@@ -331,7 +332,7 @@ def page_data(
     meta: dict[str, Any] = header if isinstance(header, dict) else {}
     data: dict[str, Any] = {
         "meta": {
-            "engine": "graphlore" if meta.get("engine") == "graphlore" else "graphify",
+            "engine": "graphlore" if meta.get("engine") == "graphlore" else "",
             "commit": str(graph.get("built_at_commit") or meta.get("built_at_commit") or "")[:12],
             "nodes": len(nodes), "edges": len(flat_edges) // 4,
         },

@@ -1,6 +1,6 @@
 {
- "passed": 3189,
- "total": 3598,
+ "passed": 3472,
+ "total": 3907,
  "cases": [
   {
    "id": "python/module-function",
@@ -1557,6 +1557,12 @@
    "unwanted": []
   },
   {
+   "id": "java/name-argument-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "java/overload-by-type",
    "ok": true,
    "missing": [],
@@ -1720,6 +1726,12 @@
   },
   {
    "id": "kotlin/function-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/name-argument-is-a-property",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -24710,6 +24722,2038 @@
    "id": "javascript/vue-component-import",
    "ok": true,
    "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/untagged-typedef-struct-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/untagged-typedef-union-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/dot-member-write-writes-the-member-around-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/dot-member-write-writes-the-member-around-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/declaration-with-a-function-argument-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-an-implicit-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-an-explicit-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-a-type-statement-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-written-through-a-chain-of-properties",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "go/member-of-a-value-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/member-of-a-struct-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "swift/member-of-a-struct-property-writes-the-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/member-of-an-owned-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-free-name-is-the-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-chunk-local-hides-global-of-other-chunk",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-upvalue-of-enclosing-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-parameter-is-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-selector-head-is-a-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-do-block-scope-ends",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-repeat-until-sees-block-locals",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-numeric-for-variable-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-generic-for-variable-is-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-generic-for-explist-outside-its-variables",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-use-before-local-declaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-attribute-keeps-local-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-inner-local-hides-outer-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-local-initializer-is-outside-the-new-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-innermost-enclosing-function-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-local-function-sees-itself",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-local-function-sees-itself-across-files",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-redeclared-local-latest-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-function-statement-defines-visible-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-field-name-is-not-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-if-branch-local-does-not-leak",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-local-list-names-not-in-own-initializer",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-local-declared-after-closure-not-visible",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-passed-as-argument-is-referenced",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-stored-in-local-alias-is-called-through-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/string-key-index-is-the-field-selector",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-field-of-a-local-table-is-called-through-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/index-metamethod-table-gives-the-methods",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/index-chain-reaches-the-base-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/index-function-metamethod-is-called-on-a-missing-key",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/call-metamethod-makes-a-table-callable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/operator-metamethod-is-called-by-the-operator",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/constructor-field-name-is-not-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/constructor-bracket-key-and-positional-item-are-expressions",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/colon-call-reaches-dot-defined-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/call-with-table-or-string-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/call-in-an-argument-is-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/tail-call-is-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-statement-assigns-the-visible-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/local-function-sees-itself",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/local-variable-function-does-not-see-itself",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-expression-bound-to-a-local-is-that-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/parameter-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/dot-call-reaches-colon-defined-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-name-prefix-is-a-scoped-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-name-field-is-a-field-not-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/dot-defined-function-has-no-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/local-function-scope-starts-at-declaration",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/self-is-the-implicit-parameter-of-a-colon-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/nested-function-is-local-to-its-body",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/closure-sees-enclosing-local-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/local-declared-after-closure-is-not-seen",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/function-nested-in-method-is-owned-by-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/parenthesized-callee-is-the-same-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/field-name-after-dot-is-not-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/method-call-on-a-module-table-from-require",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/index-expression-name-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/field-selector-without-a-call-is-a-reference-to-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-left-operand-metamethod-wins",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "V1.__add"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-own-method-hides-index-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-inline-metatable-index-table",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-method-name-after-colon-is-no-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-method-call-with-table-or-string-argument",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-calls-in-non-tail-return-forms",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-global-function-defined-in-another-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-function-statement-in-body-is-a-global",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-block-local-function-ends-with-block",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-method-self-hides-outer-local-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-lt-swapped-operands",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-param-upvalue-in-nested",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-binds-the-returned-module-file",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-dotted-name-is-a-directory-path",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-first-path-template-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-directory-init",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-result-is-the-returned-table",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-runs-module-global-defined-for-caller",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-required-chunk-does-not-see-requirers-locals",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-dofile-path-as-written",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-G-field-is-the-global-not-the-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-pcall-argument-is-a-reference-to-the-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-path-is-cwd-relative",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-returns-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-package-loaded-assigned",
+   "ok": false,
+   "missing": [
+    [
+     "main.lua:run",
+     "calls",
+     "m.lua:M.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-dofile-defines-global",
+   "ok": false,
+   "missing": [
+    [
+     "main.lua:run",
+     "calls",
+     "lib/util.lua:helper"
+    ]
+   ],
+   "unwanted": [
+    [
+     "main.lua:run",
+     "calls",
+     "helper.lua:helper"
+    ]
+   ]
+  },
+  {
+   "id": "lua/lua-require-string-call-form",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-result-method-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "lua/lua-require-chained-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-last-segment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-as",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-in-function-is-lexical",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-applies-after-its-line",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-in-block-ends-with-block",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-in-clause-not-in-other-clause",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/require-in-function-is-lexical",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-makes-names-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-in-function-is-lexical",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-skips-private-functions",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-except-leaves-a-name-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-only-selects-by-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-is-seen-by-nested-modules",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-is-seen-by-nested-modules",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/nested-module-is-an-alias-in-its-parent",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/nested-module-alias-starts-at-its-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/nested-module-is-no-alias-outside-its-parent",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/nested-dotted-name-aliases-its-first-segment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/nested-module-is-seen-by-its-siblings",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-nested-does-not-bring-parents-into-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/moved-out-module-needs-an-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/multi-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/multi-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-expands-first-segment-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-in-a-capture",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-in-a-pipe",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/require-as-binds-an-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/require-lets-a-macro-be-called",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-only-macros",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-only-functions",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-except-kernel-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/module-macro-is-the-enclosing-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/module-macro-joins-with-a-segment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/module-macro-in-nested-module-is-the-nested-one",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-module-macro-binds-last-segment",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/defmodule-root-dotted-name-makes-no-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/defmodule-elixir-prefix-is-not-nested",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "main.ex:Shelf.get"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/defmodule-name-expands-an-alias",
+   "ok": false,
+   "missing": [
+    [
+     "Main.run",
+     "calls",
+     "Shop.Models.Extra.f"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-elixir-prefix",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-later-replaces-earlier",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-of-itself-removes-the-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-again-replaces-the-previous-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-except-narrows-the-previous-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-skips-underscored-names",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-only-sigils",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-also-requires",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/alias-of-an-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-expands-an-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-defmodule-nested-head-ignores-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-alias-file-root-holds-for-later-modules",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-alias-in-module-does-not-leak-to-next-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-alias-applies-to-struct-literal",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-alias-applies-to-behaviour",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-alias-applies-to-defdelegate-target",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-imports-resolve-by-name-and-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-capture-of-imported-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-nested-module-bare-call-is-its-own",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/private-function-is-module-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/default-arguments-make-lower-arities",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/capture-name-arity-binds-like-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/capture-placeholder-body-is-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/capture-of-imported-operator",
+   "ok": false,
+   "missing": [
+    [
+     "App.cap",
+     "references",
+     "Vec.+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/struct-literal-names-its-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/defimpl-implements-the-protocol-it-names",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/derive-names-the-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/bare-name-is-a-variable-not-a-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/dot-without-parens-is-field-access",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/imported-operator-replaces-the-kernel-one",
+   "ok": false,
+   "missing": [
+    [
+     "App.sum",
+     "calls",
+     "Vec.+"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/local-macro-and-imported-function-by-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/defdelegate-targets-to-module-and-as-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/pipe-adds-one-to-the-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/defimpl-inside-a-module-is-for-that-module",
+   "ok": false,
+   "missing": [
+    [
+     "Other.Size.Shop.Item",
+     "implements",
+     "Other.Size"
+    ],
+    [
+     "Other.Size.Shop.Item",
+     "references",
+     "Shop.Item"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/import-and-local-of-one-name-split-by-arity",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/remote-call-of-a-required-macro",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/remote-receiver-expands-alias-and-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-import-except-local-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-import-only-local-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-nested-module-own-local",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-defimpl-for-list",
+   "ok": false,
+   "missing": [
+    [
+     "Shape.Sq",
+     "implements",
+     "Shape"
+    ],
+    [
+     "Shape.Ci",
+     "implements",
+     "Shape"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-nested-module-auto-alias-and-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-default-argument-expression-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-defimpl-for-module-name",
+   "ok": false,
+   "missing": [
+    [
+     "Describe.User",
+     "implements",
+     "Describe"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-capture-through-alias-and-module",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/match-var-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/case-clause-var-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/pin-not-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/closure-var-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/case-clause-var-scope",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/for-var-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/attr-not-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/attr-set-not-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/pin-generator-not-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/case-outer-var",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/with-var-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/param-var-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/attr-import-not-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/var-read-not-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-case-head-binding-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/elixir-fn-clause-scope",
+   "ok": false,
+   "missing": [
+    [
+     "Main.multi",
+     "calls",
+     "Main.h"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/pin-in-case-clause",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "elixir/for-reduce-variable-call",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/protocol-method-lookup",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/superclass-by-name",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/superclass-typedef",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/superclass-generic",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/type-param-bound",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Base.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/category-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/category-protocol",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Payable.pay"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/extension-protocol",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "Payable.pay"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/impl-same-class-as-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/impl-without-interface",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/impl-superclass",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/category-impl-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/protocol-inherited-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/protocol-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "Cart",
+     "implements",
+     "proto.h:Payable"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Cart",
+     "implements",
+     "class.h:Payable"
+    ]
+   ]
+  },
+  {
+   "id": "objc/protocol-forward",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-forward",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/typedef-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/compat-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/compat-alias-typedef",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-vs-instance-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/implicit-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/method-override-wins",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/lookup-category-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/lookup-protocol-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-accessor-names",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-class-extension",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/property-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/class-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-compat-alias-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-related-result-type-chain",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-private-method-defined-later",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-message-root-instance-fallback",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-optional-protocol-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-category-property-getter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-property-implicit-accessor-send",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-typedef-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-variable-shadows-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-name-beats-ivar",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.open",
+     "calls",
+     "Cart.shared"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Shop.open",
+     "calls",
+     "Other.shared"
+    ]
+   ]
+  },
+  {
+   "id": "objc/objc-msg-ivar-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-super-dot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-private-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-category-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-id-instance-before-class",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "calls",
+     "B.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-qualified-id",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-class-value-current-class",
+   "ok": false,
+   "missing": [
+    [
+     "Cart.go",
+     "calls",
+     "Cart.create"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-self-class-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-category-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-protocol-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-protocol-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-category-protocol-before-super",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-root-instance-for-class-message",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-msg-protocol-inherited-lookup",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-declared-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-qualified-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-implicit-accessors",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-custom-getter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-class-dot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-super-class-dot",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-prop-category",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-selector-expr",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "A.ping"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-protocol-expr",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "item_protocol.h:Item"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-message-skips-instance-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-implicit-property-setter-only",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-category-beats-superclass-and-super-in-category",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-qualified-class-receiver-protocol-class-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-superclass-ivar-as-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-instancetype-chain-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-property-custom-setter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/literal-number-factory-by-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/boxed-cstring-factory",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.title",
+     "calls",
+     "NSString.stringWithUTF8String:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/boxed-enum-underlying-type",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.tint:",
+     "calls",
+     "NSNumber.numberWithUnsignedChar:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/boxed-struct-nsvalue",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.at:",
+     "calls",
+     "NSValue.valueWithBytes:objCType:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/array-literal-factory",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/dictionary-literal-factory",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-array-style",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-dictionary-style",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-style-by-index-type",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-getter-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/subscript-id-first-declaration",
+   "ok": false,
+   "missing": [
+    [
+     "Shop.first:",
+     "calls",
+     "Shelf.objectAtIndexedSubscript:"
+    ]
+   ],
+   "unwanted": []
+  },
+  {
+   "id": "objc/literal-factory-from-category",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/literal-factory-inherited",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-subscript-category-getter",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-subscript-protocol-receiver",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-subscript-on-self",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-self-in-class-method-is-the-class",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-self-has-the-static-class-of-the-implementation",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-parameter-hides-ivar-and-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-ivar-hides-file-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-method-does-not-see-ivars",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-local-variable-hides-ivar-and-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-superclass-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-class-extension-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-implementation-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-protocol-name-is-its-own-namespace",
+   "ok": false,
+   "missing": [
+    [
+     "Cart.take:",
+     "calls",
+     "itemclass.h:Item.price"
+    ]
+   ],
+   "unwanted": [
+    [
+     "Cart.take:",
+     "calls",
+     "item.h:Item.price"
+    ]
+   ]
+  },
+  {
+   "id": "objc/objc-protocol-conformance-of-category-resolves-protocol",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-block-param-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-synthesized-ivar-hides-function",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-forward-protocol-is-the-definition",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-category-method-finds-class-ivar",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-ivar-found-inside-block-of-method",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "objc/objc-protocol-in-id-type-not-class",
+   "ok": false,
+   "missing": [
+    [
+     "run",
+     "references",
+     "b.h:Item"
+    ]
+   ],
    "unwanted": []
   }
  ]
