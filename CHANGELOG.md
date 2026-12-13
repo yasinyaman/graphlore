@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **graphlore asked about itself: `benchmarks/dogfood.py`.** It runs this
+  checkout's graphlore, with the engine built from its own `engine/` (it
+  refuses the PyPI wheel, which carries the same version number until a
+  release), on this repository: it builds the graph, then asks questions whose
+  answers the repository states (the module layering, where a definition span
+  is found, what reaches `_resolve_in_project`, which tests exercise
+  `_frame_repo_text`, who calls `_load_graph`, a question about the
+  incremental resolver), checks each answer and prints its time and tokens.
+  `.graphlore-layers.json` writes AGENTS.md's module order down as layer
+  rules, so `graphlore_layers` and `graphlore report` check it on this
+  repository: 97 imports, no violation. AGENTS.md now says to use graphlore's
+  tools on graphlore and to treat a wrong, empty or slow answer as a finding.
+
 ### Changed
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the

@@ -38,6 +38,7 @@ cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path engine/Cargo.toml
 maturin build -m engine/Cargo.toml --release --out dist-engine && pip install dist-engine/*.whl   # or `maturin develop` in a venv
 python benchmarks/incremental_check.py /tmp/polyglot/* --edits 5   # seeded edits: each update the same graph as a full build, byte for byte
+python benchmarks/dogfood.py                       # this checkout's graphlore and engine asked about this repository: each answer checked, timed, counted in tokens
 python benchmarks/scale.py REPO --out /tmp/scale-out --touch FILE   # one large repository: build, updates, memory per phase, query latency
 python benchmarks/compare_engines.py REPO            # native graph vs graphify's: definitions and edges, per language (deterministic: sort what you take from a set)
 python benchmarks/compare_engines.py REPO --communities   # the two engines' communities: size, directory purity, test mixing, NMI
@@ -78,6 +79,12 @@ python -c "from tree_sitter_language_pack import get_language; get_language('jav
 ```
 
 A `LanguageNotFoundError: Download error` means the grammars are unavailable and the failures are environmental. If it succeeds, the failures are real.
+
+**graphlore is used on itself.** Working in this repository, a question grep answers badly (who calls this, what breaks if it changes, where a flow lives, which tests exercise it) goes to graphlore's own tools first, and an answer that was wrong, empty, cut where it should not be or slow is a finding, fixed like one found on any other repository: a case, the fix, a test. What answers has to be this checkout, not a release:
+
+- `benchmarks/dogfood.py` refuses an engine that was not built from this checkout's `engine/` (the wheel on PyPI carries the same version number until the next release, so it reads `direct_url.json`, and the time of the module against `engine/src`); build it with `maturin develop -m engine/Cargo.toml --release` in the environment that runs graphlore (`uv sync --extra dev --extra treesitter` first). It then builds this repository's graph (`update=True` when one is there) and asks questions whose answers the repository states: the layers, the definition span a locate lands on, what reaches `_resolve_in_project`, the tests of `_frame_repo_text`, the tools that call `_load_graph`, the source `graphlore_fetch` gives, a question about the incremental resolver. Each judge reads the field it names and fails when it is missing, so a renamed field cannot pass by its absence. It prints time and tokens per answer; exit 1 on a failed check.
+- `.graphlore-layers.json` is the Architecture list as `graphlore_layers` reads it (its default file, which `graphlore report` reads too): each module of the core stack, `config.py` to `audit_report.py`, may import the ones before it, `server.py` also `oauth.py`; `algorithms.py`, `agents_md.py` and `clients.py` import nothing of graphlore, `hooks.py`, `oauth.py`, `scip.py` and `embed.py` only `config.py`, `viz.py` only `graph.py`, and `cli.py`, the console script, anything. A new module gets its row there, in its place in the list.
+- An MCP server in an agent session is the code it was started from: the plugin's runs the copy the plugin was installed from, which reads this checkout's graph but answers with its own code. To ask the working tree's tools over MCP, start graphlore from the checkout's environment with `GRAPHLORE_PROJECT_DIR=.` and `GRAPHLORE_TOOLSET=full`, e.g. from the `.mcp.json` that `.venv/bin/graphlore setup claude-code --toolset full --command "$PWD/.venv/bin/graphlore" --write` writes (the venv's console script runs `src/` as installed by `uv sync`, editable); `.mcp.json` is gitignored and stays on the machine. After an edit to `src/graphlore/` that server has to be restarted, and after one to `engine/src/` the engine built again.
 
 ## Architecture
 
