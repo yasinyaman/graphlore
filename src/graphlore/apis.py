@@ -18,21 +18,24 @@ list is therefore a LOWER BOUND — it says "at least these must be audited", ne
 
 Python uses the stdlib ``ast``. Every other supported language is read by the
 native engine from the same import and reference facts as its code graph; there
-is no second tree-sitter backend here. Results are cached per (path, mtime).
+is no second tree-sitter backend here. Results are cached per (path, mtime), and
+between processes by content under graphlore's cache directory.
 """
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import sys
+import threading
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from . import config
 from .spans import (
     _MISS,
-    _cached_file_analysis,
     _file_cache_probe,
     _file_cache_store,
     _norm_relpath,
@@ -129,8 +132,35 @@ def _api_uses_python(src: bytes) -> ApiUses:
     return uses
 
 
+# The extensions the native engine reads as code (`_native.languages()`).
+_ENGINE_EXTS: frozenset[str] | None = None
+
+
+def _engine_reads(rel: str) -> bool:
+    """Whether the engine reads ``rel`` as code: its extension, as the engine's
+    ``lang::extension`` takes it (after the last dot of the base name, not a
+    leading one, lower-cased), is one of a language's. Any other file (a
+    Markdown page, a config file) has no language and so no package use: the
+    engine would parse it as a document for nothing."""
+    global _ENGINE_EXTS
+    if _ENGINE_EXTS is None:
+        try:
+            from graphlore_engine import _native
+
+            _ENGINE_EXTS = frozenset(
+                e.lower() for _name, exts in _native.languages()  # type: ignore[attr-defined]
+                for e in exts)
+        except Exception:
+            return True  # (no engine: its call answers, as before)
+    base = rel.rsplit("/", 1)[-1]
+    dot = base.rfind(".")
+    return dot > 0 and base[dot + 1:].lower() in _ENGINE_EXTS
+
+
 def _api_uses_native(src: bytes, rel: str, features: tuple[str, ...] = ()) -> ApiUses:
     """The native engine's import/use facts, converted to the public contract."""
+    if not _engine_reads(rel):
+        return _empty()
     try:
         from graphlore_engine import _native
 
@@ -218,16 +248,99 @@ def _read_cargo(manifest: Path) -> tuple[bool, tuple[str, ...]]:
 
 def _api_uses_for_file(file_path: str) -> ApiUses:
     """Read one project-confined source file, cached by path and mtime (a
-    Rust file with its crate's Cargo features, cached apart per feature set)."""
-    features = _rust_features(file_path)
-    if not features:
-        return _cached_file_analysis(
-            _API_CACHE, file_path, api_uses_for_source, _empty, _API_CACHE_MAX
-        )
-    return _cached_file_analysis(
-        _API_CACHE_FEATURES.setdefault(features, {}), file_path,
-        lambda src, rel: api_uses_for_source(src, rel, features), _empty, _API_CACHE_MAX,
-    )
+    Rust file with its crate's Cargo features, cached apart per feature set)
+    and, between processes, by its content (``_api_uses_for_files``)."""
+    return _api_uses_for_files([file_path])[0]
+
+
+# One file per project under graphlore's cache directory (`config.cache_root`,
+# never in the project): each source file's uses by the hash of its bytes, so a
+# new process (a build's page, `graphlore report`, the next session's server)
+# reads again only the files that changed. Raise `_DISK_FORMAT` when what an
+# entry holds changes.
+_DISK_FORMAT = 1
+# cache file -> (its (size, mtime_ns) when read or written, stamp, entries)
+_DISK: dict[str, tuple[tuple[int, int], list, dict[str, list]]] = {}
+_DISK_LOCK = threading.Lock()
+
+
+def _disk_path() -> Path | None:
+    root = config.cache_root()
+    if root is None:
+        return None
+    project = os.path.realpath(str(config.PROJECT_DIR))
+    key = hashlib.blake2b(project.encode("utf-8", "replace"), digest_size=8).hexdigest()
+    return root / "apis" / f"{key}.json"
+
+
+def _file_stamp(path: str | None) -> list | None:
+    try:
+        st = os.stat(path) if path else None
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns] if st else None
+
+
+def _disk_stamp() -> list:
+    """What every entry was read with besides its file: this module (its
+    Python reader), the interpreter's ``ast``, and the engine's library."""
+    try:
+        from graphlore_engine import _native
+
+        native: str | None = _native.__file__
+    except Exception:
+        native = None
+    return [_DISK_FORMAT, list(sys.version_info[:2]), _file_stamp(__file__), _file_stamp(native)]
+
+
+def _disk_load(path: Path, stamp: list) -> dict[str, list]:
+    """The entries of the cache file at ``path`` (none when it is missing,
+    unreadable, or read with another stamp), read again only when it
+    changed on disk."""
+    on_disk = _file_stamp(str(path))
+    held = _DISK.get(str(path))
+    if held is not None and on_disk is not None and tuple(on_disk) == held[0] and held[1] == stamp:
+        return held[2]
+    entries: dict[str, list] = {}
+    if on_disk is not None:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            files = data.get("files") if isinstance(data, dict) else None
+            if isinstance(files, dict) and data.get("stamp") == stamp:
+                entries = files
+        except (OSError, ValueError):
+            pass
+    _DISK[str(path)] = ((tuple(on_disk) if on_disk else (0, 0)), stamp, entries)  # type: ignore[arg-type]
+    return entries
+
+
+def _disk_save(path: Path, stamp: list, entries: dict[str, list]) -> None:
+    """Write the entries (those of files that are gone left out), atomically;
+    a failure only costs the next process the time."""
+    root = Path(config.PROJECT_DIR)
+    live = {k: v for k, v in entries.items() if (root / k.split("\n", 1)[0]).is_file()}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp{os.getpid()}.{threading.get_ident()}")
+        tmp.write_text(json.dumps({"stamp": stamp, "files": live}, separators=(",", ":")),
+                       encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        return
+    on_disk = _file_stamp(str(path))
+    _DISK[str(path)] = ((tuple(on_disk) if on_disk else (0, 0)), stamp, live)  # type: ignore[arg-type]
+
+
+def _encode(uses: ApiUses) -> list:
+    packages, symbols, paths = uses
+    return [sorted(packages), {k: sorted(v) for k, v in symbols.items()},
+            {k: sorted(v) for k, v in paths.items()}]
+
+
+def _decode(entry: list) -> ApiUses:
+    packages, symbols, paths = entry
+    return (set(packages), {k: set(v) for k, v in symbols.items()},
+            {k: set(v) for k, v in paths.items()})
 
 
 def _api_uses_for_files(files: list[str]) -> list[ApiUses]:
@@ -240,7 +353,11 @@ def _api_uses_for_files(files: list[str]) -> list[ApiUses]:
     on the calling thread: the cache lookups (a stat each, which in a pool
     queued every thread on the lock again: 18 s against 2 s for webpack's 70,000
     files) and the Python files, read by ``ast``, which holds the lock.
-    Each result goes through the same per-file cache either way."""
+    Each result goes through the same per-file cache either way. A file that
+    is not in it (by path and mtime) is looked up by the hash of its bytes in
+    the project's file under ``config.cache_root()`` first (``_DISK``), which
+    keeps what earlier processes read: a new process reads only the files
+    that changed. ``GRAPHLORE_CACHE_DIR=off`` keeps it in memory only."""
     out: list[ApiUses | None] = [None] * len(files)
     # (index, cache, key, mtime, path, relative path, features) of each miss
     misses: list[tuple[int, dict, str, float, Path, str, tuple[str, ...]]] = []
@@ -256,15 +373,39 @@ def _api_uses_for_files(files: list[str]) -> list[ApiUses]:
             out[i] = hit
             continue
         misses.append((i, cache, key, mtime, full, _norm_relpath(f), features))
+    if not misses:
+        return [u if u is not None else _empty() for u in out]
+
+    disk_path = _disk_path()
+    stamp = _disk_stamp() if disk_path is not None else []
+    with _DISK_LOCK:
+        disk = _disk_load(disk_path, stamp) if disk_path is not None else {}
+    fresh: dict[str, list] = {}
+
+    def entry_key(miss: tuple[int, dict, str, float, Path, str, tuple[str, ...]]) -> str:
+        return miss[5] + ("\n" + ",".join(miss[6]) if miss[6] else "")
 
     def read(miss: tuple[int, dict, str, float, Path, str, tuple[str, ...]]) -> ApiUses:
+        if not miss[5].lower().endswith(".py") and not _engine_reads(miss[5]):
+            return _empty()  # (what `api_uses_for_source` says of it, unread)
         try:
             src = miss[4].read_bytes()
         except OSError:
             return _empty()
-        return api_uses_for_source(src, miss[5], miss[6])
+        if disk_path is None:
+            return api_uses_for_source(src, miss[5], miss[6])
+        digest = hashlib.blake2b(src, digest_size=16).hexdigest()
+        held = disk.get(entry_key(miss))
+        if held is not None and held[0] == digest:
+            try:
+                return _decode(held[1])
+            except (TypeError, ValueError):
+                pass
+        uses = api_uses_for_source(src, miss[5], miss[6])
+        fresh[entry_key(miss)] = [digest, _encode(uses)]
+        return uses
 
-    native = [m for m in misses if not m[5].lower().endswith(".py")]
+    native = [m for m in misses if not m[5].lower().endswith(".py") and _engine_reads(m[5])]
     workers = min(len(native), os.cpu_count() or 1, _API_READERS)
     done: dict[int, ApiUses] = {}
     if workers >= 2:
@@ -274,6 +415,11 @@ def _api_uses_for_files(files: list[str]) -> list[ApiUses]:
         uses = done[m[0]] if m[0] in done else read(m)
         _file_cache_store(m[1], m[2], m[3], uses, _API_CACHE_MAX)
         out[m[0]] = uses
+    if fresh and disk_path is not None:
+        with _DISK_LOCK:
+            entries = dict(_disk_load(disk_path, stamp))
+            entries.update(fresh)
+            _disk_save(disk_path, stamp, entries)
     return [u if u is not None else _empty() for u in out]
 
 

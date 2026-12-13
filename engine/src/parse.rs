@@ -247,9 +247,10 @@ pub fn file_facts(
                 facts.parse.not_recovered = unrecovered_c_definitions(original, &facts.defs);
             }
             if lang == Lang::Rust {
+                let gated = module.may_disable(src);
                 let mut nodes = vec![(root, Vec::new())];
                 while let Some((n, inline)) = nodes.pop() {
-                    if !module.enabled(n, src) {
+                    if gated && !module.enabled(n, src) {
                         continue;
                     }
                     let outlined = n.kind_str() == "mod_item" && n.by_field("body").is_none();

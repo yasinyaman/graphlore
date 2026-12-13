@@ -3920,6 +3920,88 @@ def test_api_uses_for_file_cached_and_confined(tmp_path, monkeypatch):
     assert server._api_uses_for_file("missing.py") == (set(), {}, {})
 
 
+def test_api_uses_are_kept_between_processes_by_content(tmp_path, monkeypatch):
+    """A new process (the in-memory cache emptied) reads again only the files
+    whose bytes changed: the others come from the project's file under
+    GRAPHLORE_CACHE_DIR, with the answer a read gives."""
+    from graphlore import apis
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", proj)
+    monkeypatch.setenv("GRAPHLORE_CACHE_DIR", str(tmp_path / "cache"))
+    (proj / "a.py").write_text("import numpy as np\nnp.linalg.norm(1)\n", encoding="utf-8")
+    (proj / "b.py").write_text("from fastapi import Depends\n", encoding="utf-8")
+    (proj / "notes.md").write_text("# import numpy\n", encoding="utf-8")
+    files = ["a.py", "b.py", "notes.md"]
+    read: list[str] = []
+    real = apis.api_uses_for_source
+
+    def counted(src, rel, features=()):
+        read.append(rel)
+        return real(src, rel, features)
+
+    monkeypatch.setattr(apis, "api_uses_for_source", counted)
+
+    def new_process():
+        apis._API_CACHE.clear()
+        apis._DISK.clear()
+        read.clear()
+        return apis._api_uses_for_files(files)
+
+    first = new_process()
+    assert sorted(read) == ["a.py", "b.py"]  # (a Markdown page has no language to read)
+    assert first[0][2]["numpy"] == {"numpy.linalg.norm"} and first[2] == (set(), {}, {})
+    cached = list((tmp_path / "cache" / "apis").glob("*.json"))
+    assert len(cached) == 1
+    assert new_process() == first and read == []
+    # one file's bytes change: that file alone is read again, its new answer kept
+    (proj / "b.py").write_text("from fastapi import APIRouter\n", encoding="utf-8")
+    again = new_process()
+    assert read == ["b.py"] and again[1][1]["fastapi"] == {"APIRouter"}
+    assert new_process() == again and read == []
+    # a cache another reader wrote (another stamp), or an unreadable one, is not read
+    data = json.loads(cached[0].read_text(encoding="utf-8"))
+    data["stamp"] = ["another"]
+    cached[0].write_text(json.dumps(data), encoding="utf-8")
+    assert new_process() == again and sorted(read) == ["a.py", "b.py"]
+    cached[0].write_text("{not json", encoding="utf-8")
+    assert new_process() == again and sorted(read) == ["a.py", "b.py"]
+    # a file that is gone leaves the cache with the next write
+    (proj / "a.py").unlink()
+    (proj / "b.py").write_text("import httpx\n", encoding="utf-8")
+    new_process()
+    kept = json.loads(cached[0].read_text(encoding="utf-8"))["files"]
+    assert sorted(kept) == ["b.py"]
+
+
+def test_api_uses_cache_off_writes_nothing(tmp_path, monkeypatch):
+    from graphlore import apis
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    monkeypatch.setattr(server.config, "PROJECT_DIR", proj)
+    monkeypatch.setenv("GRAPHLORE_CACHE_DIR", "off")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    (proj / "a.py").write_text("import numpy\n", encoding="utf-8")
+    apis._API_CACHE.clear()
+    assert apis._api_uses_for_files(["a.py"])[0][0] == {"numpy"}
+    assert apis._disk_path() is None and not (tmp_path / "xdg").exists()
+
+
+def test_files_of_no_language_are_not_given_to_the_engine():
+    import pytest
+
+    from graphlore import apis
+    pytest.importorskip("graphlore_engine")
+    for rel in ("README.md", "docs/a.rst", "Cargo.toml", ".bashrc", "Makefile", "x.json"):
+        assert not apis._engine_reads(rel), rel
+        assert apis.api_uses_for_source(b"import numpy\nuse serde::Serialize;\n", rel) == (
+            set(), {}, {})
+    for rel in ("a.rs", "src/A.JAVA", "web/app.vue", "inc/x.c++", "lib/a.pyi"):
+        assert apis._engine_reads(rel), rel
+
+
 def _api_project(tmp_path, monkeypatch):
     (tmp_path / "app.py").write_text(
         "import numpy as np\n"

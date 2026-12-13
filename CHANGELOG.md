@@ -39,6 +39,33 @@ All notable changes to this project are documented here. The format is based on
   the clients, and the audit report beside the review a terminal or a CI job
   runs.
 
+### Fixed
+- **graph.html's packages, and `graphlore_package_apis`, no longer read every
+  file again in each new process.** Each source file's package uses are kept
+  by the hash of its bytes in one file per project under
+  `GRAPHLORE_CACHE_DIR` (`~/.cache/graphlore/apis/`, never in the project;
+  `off` keeps them in memory only, as before), read only with the reader they
+  were written by (graphlore's `apis.py`, the engine's library, the Python
+  version). A build's page, `graphlore report` or the next session's server
+  parses only the files that changed: on this repository (8,600 nodes, 250
+  files) the packages section took 8.8 to 12 s on every new process and now
+  takes 0.24 s, or 1.6 s after its largest file changed. Files the engine
+  reads no language from (Markdown, configuration) are not handed to it any
+  more: it parsed each as a document to find no package in it (0.9 s here).
+  Answers are unchanged.
+- **The native engine reads a Rust file of large `impl` blocks in linear
+  time.** Every tuple-struct pattern (`Step::Def(…)`) walked the whole tree
+  to find the enum or struct it names, and every node asked tree-sitter for
+  its previous siblings, which walks down from the root again, to read its
+  `#[cfg(feature …)]` attributes: `engine/src/resolve/mod.rs` (20,000 lines,
+  one `impl` of 15,000) took 6.4 s to read, the longest file of a build and
+  of the packages section. The first enum or struct of each name is now found
+  once per tree, in the order the walk met them, and the attributes are read
+  only in a source that names a `feature`: 1.2 s, and a full build of this
+  repository takes 4.8 s instead of 8.7. Same facts on 2,209 Rust files (this
+  repository and the crates under `~/.cargo/registry`) and the same graph.json
+  byte for byte. It reaches users with the next release of graphlore-engine.
+
 ## [0.13.0] - 2026-12-12
 
 Every tool was run on five large codebases (pandas, webpack, vscode,

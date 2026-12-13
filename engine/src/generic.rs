@@ -714,8 +714,9 @@ pub fn walk_defs(m: &dyn LanguageModule, root: Node, src: &[u8]) -> Vec<Def> {
     let mut defs: Vec<Def> = Vec::new();
     let mut stack: Vec<Item> = Vec::new();
     push_children(&mut stack, root, "", None, &None, 0);
+    let gated = m.may_disable(src);
     while let Some(item) = stack.pop() {
-        if !m.enabled(item.node, src) {
+        if gated && !m.enabled(item.node, src) {
             continue;
         }
         match m.classify(item.node, src) {

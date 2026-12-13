@@ -254,6 +254,15 @@ pub trait LanguageModule: Send + Sync {
         true
     }
 
+    /// Whether `enabled` can answer false for any node of `src`. A walk
+    /// asks it once and skips `enabled` when it cannot: Rust's reads the
+    /// attributes before each node, and finding a node's previous sibling
+    /// costs a walk down from the root, which made a file of large `impl`
+    /// blocks quadratic.
+    fn may_disable(&self, _src: &[u8]) -> bool {
+        false
+    }
+
     /// Whether a definition the generic rule finds is only a scope: no node,
     /// no name and no span (`Def::block`), whose definitions are named as if
     /// it were not there and see its parameters as a function's nested ones

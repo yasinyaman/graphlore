@@ -5954,45 +5954,88 @@ fn rust_variant_part_type<'t>(
         [owner, variant] => (*owner, Some(*variant)),
         _ => return None,
     };
-    let mut stack = vec![root];
-    while let Some(n) = stack.pop() {
-        if matches!(n.kind_str(), "enum_item" | "struct_item")
-            && n.by_field("name").is_some_and(|name| text(name, src) == type_name)
-        {
-            let fields = if let Some(variant) = variant {
-                kids(n).into_iter().find_map(|body| {
-                    (body.kind_str() == "enum_variant_list")
-                        .then(|| {
-                            kids(body).into_iter().find(|v| {
-                                v.kind_str() == "enum_variant"
-                                    && v.by_field("name")
-                                        .is_some_and(|name| text(name, src) == variant)
-                            })
-                        })
-                        .flatten()
+    let n = rust_type_decl(root, type_name, src)?;
+    let fields = if let Some(variant) = variant {
+        kids(n).into_iter().find_map(|body| {
+            (body.kind_str() == "enum_variant_list")
+                .then(|| {
+                    kids(body).into_iter().find(|v| {
+                        v.kind_str() == "enum_variant"
+                            && v.by_field("name").is_some_and(|name| text(name, src) == variant)
+                    })
                 })
+                .flatten()
+        })
+    } else {
+        Some(n)
+    }?;
+    let list =
+        kids(fields).into_iter().find(|c| c.kind_str() == "ordered_field_declaration_list")?;
+    kids(list)
+        .into_iter()
+        .filter_map(|c| {
+            if c.kind_str() == "field_declaration" {
+                c.by_field("type")
             } else {
-                Some(n)
-            }?;
-            let list = kids(fields)
-                .into_iter()
-                .find(|c| c.kind_str() == "ordered_field_declaration_list")?;
-            return kids(list)
-                .into_iter()
-                .filter_map(|c| {
-                    if c.kind_str() == "field_declaration" {
-                        c.by_field("type")
-                    } else {
-                        (matches!(c.kind_str(), "type_identifier" | "primitive_type")
-                            || c.kind_str().ends_with("_type"))
-                        .then_some(c)
+                (matches!(c.kind_str(), "type_identifier" | "primitive_type")
+                    || c.kind_str().ends_with("_type"))
+                .then_some(c)
+            }
+        })
+        .nth(i)
+}
+
+/// The first `enum` or `struct` named `name` under `root`, in the order a
+/// stack walk from `root` meets them (each node's children pushed in order,
+/// the last one popped first). A pattern asks it of every tuple-struct
+/// pattern, and a walk of the whole tree each time made a file of many
+/// patterns quadratic (engine/src/resolve/mod.rs: 4 s of its 6), so while
+/// `read_at` reads a tree, the walk is made once and its first node of each
+/// name kept (`TYPE_DECLS`).
+fn rust_type_decl<'t>(root: Node<'t>, name: &str, src: &[u8]) -> Option<Node<'t>> {
+    let walk = |found: &mut HashMap<String, (usize, usize, usize)>, only: Option<&str>| {
+        let mut stack = vec![root];
+        while let Some(n) = stack.pop() {
+            if matches!(n.kind_str(), "enum_item" | "struct_item") {
+                if let Some(named) = n.by_field("name") {
+                    let named = text(named, src);
+                    if only.is_none_or(|only| only == named) {
+                        found.entry(named).or_insert((n.start_byte(), n.end_byte(), n.id()));
+                        if only.is_some() {
+                            return;
+                        }
                     }
-                })
-                .nth(i);
+                }
+            }
+            stack.extend(kids(n));
         }
-        stack.extend(kids(n));
+    };
+    let at = TYPE_DECLS.with(|m| {
+        let mut m = m.borrow_mut();
+        let memo = m.as_mut()?;
+        let decls = memo.entry(root.id()).or_insert_with(|| {
+            let mut found = HashMap::new();
+            walk(&mut found, None);
+            found
+        });
+        Some(decls.get(name).copied())
+    });
+    let (start, end, id) = match at {
+        Some(at) => at?,
+        // (asked outside `read_at`: the walk for this name only)
+        None => {
+            let mut found = HashMap::new();
+            walk(&mut found, Some(name));
+            found.remove(name)?
+        }
+    };
+    // the node again, from its bytes: the smallest node over them, or one of
+    // its ancestors over the same bytes
+    let mut n = root.descendant_for_byte_range(start, end)?;
+    while n.id() != id {
+        n = n.parent().filter(|p| p.start_byte() == start && p.end_byte() == end)?;
     }
-    None
+    Some(n)
 }
 
 /// What a Rust pattern binds out of a value: `Some(p)` / `Ok(p)` is what the
@@ -7029,6 +7072,30 @@ thread_local! {
     /// into a tree of their own, have a memo of their own.
     static ARG_MEMO: std::cell::RefCell<Option<HashMap<usize, crate::facts::Arg>>> =
         const { std::cell::RefCell::new(None) };
+    /// `rust_type_decl`'s first `enum` / `struct` of each name, by the id of
+    /// the root it was walked from: only while `read_at` reads one tree
+    /// (`TypeDeclMemo`), as `ARG_MEMO`.
+    static TYPE_DECLS: std::cell::RefCell<Option<TypeDecls>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Root id -> type name -> (start byte, end byte, node id).
+type TypeDecls = HashMap<usize, HashMap<String, (usize, usize, usize)>>;
+
+/// `TYPE_DECLS` for one tree, the outer tree's again once dropped.
+struct TypeDeclMemo(Option<TypeDecls>);
+
+impl TypeDeclMemo {
+    fn start() -> Self {
+        TypeDeclMemo(TYPE_DECLS.with(|m| m.borrow_mut().replace(HashMap::new())))
+    }
+}
+
+impl Drop for TypeDeclMemo {
+    fn drop(&mut self) {
+        let outer = self.0.take();
+        TYPE_DECLS.with(|m| *m.borrow_mut() = outer);
+    }
 }
 
 /// `ARG_MEMO` for one tree: a new one when made, the outer tree's again once
@@ -7163,6 +7230,7 @@ fn give_impl_params(imp: Node, params: &[(String, Option<Vec<String>>)], defs: &
 
 fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts, depth: usize) {
     let _memo = ArgMemo::start();
+    let _types = TypeDeclMemo::start();
     let rust = facts.lang == Some(crate::lang::Lang::Rust);
     let js_strict_file = facts.lang == Some(crate::lang::Lang::JavaScript) && js_strict(root, src);
     // Rust macro invocations, for the calls in their arguments
@@ -7290,8 +7358,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     let mut scope = 0usize;
     let mut declared: Option<(usize, usize)> = None;
     let mut value_nodes: HashMap<usize, Option<(usize, usize)>> = HashMap::new();
+    let gated = m.may_disable(src);
     while let Some((n, depth)) = stack.pop() {
-        if !m.enabled(n, src) {
+        if gated && !m.enabled(n, src) {
             continue;
         }
         for l in locals[stamped..].iter_mut().filter(|l| !l.field && l.until == 0) {
@@ -16648,4 +16717,44 @@ fn swift_init_call(n: Node, src: &[u8]) -> Option<Vec<String>> {
     p.pop();
     p.push(UNKNOWN.into());
     Some(p)
+}
+
+#[cfg(test)]
+mod type_decl_tests {
+    use super::*;
+
+    /// `rust_type_decl` finds, for each name, the node the walk of the whole
+    /// tree it replaced found first, whether `read_at`'s memo holds the walk
+    /// or the name is looked up alone; a name declared twice keeps the first
+    /// one that walk met, and a name nowhere is none.
+    #[test]
+    fn the_memo_finds_what_the_walk_found() {
+        let src = b"mod a { pub enum E { X(u8) } pub struct S(u8); }\n\
+                    enum E { X(String), Y(i32, bool) }\n\
+                    struct S(i64);\n\
+                    fn f() { struct Inner(u16); }\n";
+        let tree = crate::parse::parse(crate::lang::Lang::Rust, src, None).unwrap();
+        let root = tree.root_node();
+        let walked = |name: &str| {
+            let mut stack = vec![root];
+            while let Some(n) = stack.pop() {
+                if matches!(n.kind_str(), "enum_item" | "struct_item")
+                    && n.by_field("name").is_some_and(|m| text(m, src) == name)
+                {
+                    return Some(n.id());
+                }
+                stack.extend(kids(n));
+            }
+            None
+        };
+        for name in ["E", "S", "Inner", "Missing"] {
+            let alone = rust_type_decl(root, name, src).map(|n| n.id());
+            let _memo = TypeDeclMemo::start();
+            let memo = rust_type_decl(root, name, src).map(|n| n.id());
+            let again = rust_type_decl(root, name, src).map(|n| n.id());
+            assert_eq!(alone, walked(name), "{name}");
+            assert_eq!((memo, again), (alone, alone), "{name}");
+        }
+        assert!(walked("Missing").is_none() && walked("E").is_some());
+    }
 }
