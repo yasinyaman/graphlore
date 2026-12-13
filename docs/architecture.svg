@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 990" width="900" height="990" role="img" aria-labelledby="t d">
 <title id="t">graphlore architecture</title>
-<desc id="d">A build: the native engine, written in Rust, reads the project's source files and writes graphlore-out/graph.json. A tool call: an MCP client calls server.py, whose analysis modules load that graph, join each node to its span in the source and answer in one reply under a token budget.</desc>
+<desc id="d">A build: the native engine, written in Rust, reads the project's source files and writes graphlore-out/graph.json. A tool call: an MCP client calls server.py, whose analysis modules load that graph, join each node to its span in the source and answer in one reply under a token budget, with the engine's kernels (search, spans, PageRank) called in process where it has them.</desc>
 <defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1f2328"/></marker><marker id="tail" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0L0 5L10 10z" fill="#1f2328"/></marker></defs>
 <rect x="0.5" y="0.5" width="899" height="989" rx="12" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
 <text x="30" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" fill="#1f2328" font-weight="600" text-anchor="start">graphlore: how it is put together</text>
 <text x="870" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="end">a tool call runs top to bottom and back; a build runs along the bottom row</text>
 <rect x="30" y="58" width="530" height="62" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
 <text x="46" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">An AI coding assistant</text>
-<text x="46" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">Claude Code, Codex, Cursor, Gemini CLI, Copilot and any other MCP client</text>
+<text x="46" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">Claude Code, Codex, Copilot, Gemini CLI, omp, Cursor and any other MCP client</text>
 <rect x="580" y="58" width="290" height="62" rx="8" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1"/>
 <text x="596" y="84" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328" font-weight="600" text-anchor="start">A terminal or a CI job</text>
-<text x="596" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">a pull request reviewed with no model</text>
+<text x="596" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#59636e" font-weight="400" text-anchor="start">a review or an audit report, with no model</text>
 <line x1="180" y1="122" x2="180" y2="170" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)" marker-start="url(#tail)"/>
 <text x="192" y="143" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">MCP over stdio or HTTP: a tool call goes down, one reply</text>
 <text x="192" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">under a token budget comes back, file:line on every row</text>
@@ -74,7 +74,7 @@
 <text x="56" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">edges a compiler's index confirms</text>
 <rect x="319" y="592" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
 <text x="329" y="611" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">engine.py</text>
-<text x="329" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">runs a build in a child process</text>
+<text x="329" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">runs a build; the engine's kernels</text>
 <rect x="592" y="592" width="261" height="46" rx="6" fill="#ffffff" stroke="#d1d9e0" stroke-width="1"/>
 <text x="602" y="611" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12.5" fill="#1f2328" font-weight="600" text-anchor="start">viz.py</text>
 <text x="602" y="628" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#59636e" font-weight="400" text-anchor="start">graph.html, the offline view</text>
@@ -82,8 +82,9 @@
 <text x="92" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">spans read from the source,</text>
 <text x="92" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">one git log, a SCIP index if any</text>
 <line x1="449" y1="656" x2="449" y2="718" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
-<text x="461" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">starts a build, or an update</text>
-<text x="461" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">of the files that changed</text>
+<text x="461" y="676" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">starts a build or an update;</text>
+<text x="461" y="690" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">a tool call uses its search,</text>
+<text x="461" y="704" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">span and graph kernels, in process</text>
 <line x1="745" y1="656" x2="745" y2="718" stroke="#1f2328" stroke-width="1.5" marker-end="url(#head)"/>
 <text x="735" y="684" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">writes</text>
 <text x="735" y="699" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="end">graph.html</text>

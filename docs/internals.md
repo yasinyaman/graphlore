@@ -83,7 +83,7 @@ A `LanguageNotFoundError: Download error` means the grammars are unavailable and
 
 ![graphlore's architecture: an MCP client calls server.py, whose analysis modules load graphlore-out/graph.json and read the source; the native engine, in Rust, reads the project and writes that graph](architecture.svg)
 
-The picture is `docs/architecture.svg`, which the README shows too: written with presentation attributes only (no `<style>`, no script, a background of its own), so it reads the same on GitHub in either theme, on PyPI and on the website. It names every module of `src/graphlore/` and the tool counts, and `test_the_architecture_picture_names_every_module` holds that: a new module or a changed count is a change to the picture.
+The picture is `docs/architecture.svg`, which the README shows too: written with presentation attributes only (no `<style>`, no script, a background of its own), so it reads the same on GitHub in either theme, on PyPI and on the website. It names every module of `src/graphlore/` and the tool counts, and `test_the_architecture_picture_names_every_module` holds that: a new module or a changed count is a change to the picture. What the test cannot hold is read by eye when a release moves work between the two halves: the arrow from the package to `graphlore-engine` says both what a build starts and which of the engine's kernels a tool call uses in process (search, spans, the graph algorithms), and the top row names the clients with a plugin.
 
 `src/graphlore/` is layered bottom → top; each module imports only from earlier entries in this list (plus one sideways import: `routes.py` uses `_strip_quotes` from `apis.py`):
 
