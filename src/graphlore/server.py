@@ -155,6 +155,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _ACCESS_KEYS,
     _CALL_RELATIONS,
     _CHARS_PER_TOKEN,
+    _CONCURRENCY_LANGUAGES,
     _CONTAINMENT_RELATIONS,
     _COUPLING_RELATIONS,
     _DOCUMENT_RELATIONS,
@@ -3042,15 +3043,19 @@ def _impact_chokepoints(
     adj: dict[str, list[tuple[str, dict]]], recs: dict[str, tuple[int, str, dict | None]],
     root: str, seeds: Iterable[str], relations: frozenset[str] | None,
     exclude: frozenset[str], edge_ok: Callable[[dict], bool] | None,
+    stop: frozenset[str] = frozenset(),
 ) -> list[tuple[str, int]]:
     """The nodes of an impact walk every path from the start to many others
     passes through: ``(node, how many walked nodes it stands in front of)``,
     most first. The dominator tree of the walked nodes over the edges the walk
     may take (the same filters), rooted at the start; a seeded member is reached
-    from the start directly."""
+    from the start directly; a node the walk did not go on from (``stop``)
+    leads nowhere."""
     succ: dict[str, list[str]] = {nid: [] for nid in recs}
     succ[root] = [s for s in seeds if s in recs and s != root]
     for u in recs:
+        if u in stop and u != root:
+            continue
         for nb, e in adj.get(u, []):
             rel = _rel(e)
             if nb not in recs or nb == u or rel in exclude:
@@ -3979,6 +3984,9 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
 
 # What `graphlore_race_candidates` says of every reply: what the rows are and
 # what they are not.
+# How race_candidates names the languages it reads.
+_RACE_LANGUAGE_NAMES = {"c": "C", "cpp": "C++", "csharp": "C#", "go": "Go", "java": "Java",
+                        "rust": "Rust"}
 _RACE_NOTE = (
     "Candidates from the syntax, not races found: a site is concurrent when it is "
     "written in a spawned closure or its function runs on another thread (a spawned "
@@ -4037,9 +4045,25 @@ def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str
         "truncated": len(rows) > len(shown),
         "left_out": skipped, "note": _RACE_NOTE, "scope": view.payload(),
     }
+    # the state of languages whose concurrency is not read: never a candidate
+    unread = sorted({
+        str(n.get("language", "")) for n in view.nodes
+        if str(n.get("kind", "")).lower() in _STATE_KINDS and n.get("language")
+        and str(n.get("language", "")) not in _CONCURRENCY_LANGUAGES})
+    payload["languages_not_read"] = unread
+    read_names = ", ".join(_RACE_LANGUAGE_NAMES[k] for k in sorted(_CONCURRENCY_LANGUAGES))
+    if not rows and unread and not any(
+            str(n.get("language", "")) in _CONCURRENCY_LANGUAGES for n in view.nodes):
+        text = [
+            "No data-race candidates, and this graph could give none: its code is in "
+            + ", ".join(unread) + ", and graphlore reads where code runs on another "
+            f"thread and under a lock only in {read_names}. This is no evidence that "
+            "the code has no race.",
+        ]
+        return _fmt(payload, as_json, _with_note("\n".join(text), view))
     if not rows:
         text = [
-            "No data-race candidates: no Go, Java, C# or Rust state is written and "
+            f"No data-race candidates: no {read_names} state is written and "
             "touched from another thread without a lock everywhere"
             + (f" ({', '.join(f'{n} {k}' for k, n in sorted(skipped.items()))} left out)"
                if skipped else "") + ".",
@@ -4069,6 +4093,8 @@ def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str
             text.append(f"      … {r['sites_left_out']} more site(s)")
     if skipped:
         text.append("Left out: " + ", ".join(f"{n} {k}" for k, n in sorted(skipped.items())) + ".")
+    if unread:
+        text.append(f"Not read for concurrency: the state of {', '.join(unread)} code.")
     text.append(_RACE_NOTE)
     _cut_hint(payload, "Raise limit for more of the `total` candidates, or narrow with scope=.")
     return _fmt(payload, as_json, _with_note("\n".join(text), view))
@@ -4902,6 +4928,12 @@ _DATAFLOW_NOTE = (
     "reader may hand it to its callers (graphlore_impact on the reader). An empty answer "
     "means no read or write was indexed."
 )
+# A field or variable read (or, walking to the writers, written) by more
+# definitions than this is shared ground (C's `ngx_str_t.len`, a logger): a
+# data-flow walk lists it but goes no further, or one hop past it would be most
+# of the project. Measured on ten repositories, more than 50 is past the 99th
+# percentile everywhere and names only such fields.
+_DATAFLOW_HUB = 50
 IMPACT_RELATION_PRESETS: dict[str, frozenset[str] | None] = {
     "all": None,  # no filter — walk every edge type
     "code": _IMPACT_CODE_RELATIONS,
@@ -5072,17 +5104,41 @@ def graphlore_impact(
         return not (_rel(e) in _IMPORT_RELATIONS and str(_edge_ends(e)[1]) in holders)
 
     rev_ok = up_ok if holders else edge_ok
+    # A data-flow walk does not go on from a field most of the project shares
+    # (_DATAFLOW_HUB): {state: (how many it leads to, "readers" / "writers")}.
+    hubs: dict[str, tuple[int, str]] = {}
+
+    def _expand(adj: dict[str, list[tuple[str, dict]]], word: str):
+        if not dataflow:
+            return None
+        fanout: dict[str, int] = {}
+
+        def ok(nid: str) -> bool:
+            n = byid.get(nid)
+            if n is None or not _is_state_node(n):
+                return True
+            if nid not in fanout:
+                fanout[nid] = len({
+                    nb for nb, e in adj.get(nid, ())
+                    if _rel(e) not in skip and (rel_filter is None or _rel(e) in rel_filter)})
+            if fanout[nid] > _DATAFLOW_HUB:
+                hubs.setdefault(nid, (fanout[nid], word))
+                return False
+            return True
+        return ok
+
+    up_x, down_x = _expand(reverse, "readers"), _expand(forward, "writers")
     if direction == "dependents":
-        recs = _hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok)
-        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok)
+        recs = _hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok, up_x)
+        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok, up_x)
     elif direction == "dependencies":
-        recs = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok)
-        beyond_hops = _beyond_hops(forward, recs, hops, rel_filter, skip, edge_ok)
+        recs = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok, down_x)
+        beyond_hops = _beyond_hops(forward, recs, hops, rel_filter, skip, edge_ok, down_x)
     else:
-        recs = dict(_hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok))
-        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok)
-        both = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok)
-        beyond_hops += _beyond_hops(forward, both, hops, rel_filter, skip, edge_ok)
+        recs = dict(_hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok, up_x))
+        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok, up_x)
+        both = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok, down_x)
+        beyond_hops += _beyond_hops(forward, both, hops, rel_filter, skip, edge_ok, down_x)
         for nid, r in both.items():
             if nid not in recs or r[0] < recs[nid][0]:
                 recs[nid] = r  # nearest hop in either direction
@@ -5142,7 +5198,8 @@ def graphlore_impact(
     if direction != "both":
         chokepoints = _impact_chokepoints(
             reverse if direction == "dependents" else forward, recs, sid, seeds,
-            rel_filter, skip, rev_ok if direction == "dependents" else edge_ok)
+            rel_filter, skip, rev_ok if direction == "dependents" else edge_ok,
+            frozenset(hubs))
     def _in_test(nid: str) -> bool:
         n = byid.get(nid)
         return n is not None and _is_test_node(n)
@@ -5240,6 +5297,15 @@ def graphlore_impact(
         payload["matched"] = matched
     if dataflow:
         payload["dataflow_note"] = _DATAFLOW_NOTE
+    # the shared fields the walk stopped at (one at the last hop would not have
+    # been walked on from anyway)
+    hub_rows = sorted(
+        ((nid, n, word) for nid, (n, word) in hubs.items()
+         if nid in recs and recs[nid][0] < hops),
+        key=lambda h: (-h[1], labels.get(h[0], h[0])))
+    if dataflow:
+        payload["not_walked_past"] = [
+            {"node": labels.get(nid, nid), word: n} for nid, n, word in hub_rows]
     if chokepoints is not None:
         payload["chokepoints"] = [
             {"node": labels.get(nid, nid), "shields": n} for nid, n in chokepoints[:_CHOKEPOINTS]]
@@ -5249,6 +5315,10 @@ def graphlore_impact(
         ("Raise budget_tokens or narrow with relations=/scope= for the rows not "
          "shown. " if truncated else "")
         + (f"hops={hops + 1} would add {beyond_hops} node(s). " if beyond_hops else "")
+        + (f"{len(hub_rows)} field(s) or variable(s) most of the project shares were "
+           f"not walked past ({labels.get(hub_rows[0][0], hub_rows[0][0])} first): "
+           "graphlore_impact on one, with relations='dataflow', walks it. "
+           if hub_rows else "")
         + (f"shared_state=True follows the {state_skipped} variable(s)/field(s) "
            "passed by to the code that reads or writes them. " if state_skipped else "")
         + (f"{holder_importers} file(s) import the file or class that holds "
@@ -5347,6 +5417,16 @@ def graphlore_impact(
                 row += f"  {prefix}{it['site']}"
             rows.append(row)
         text = "\n".join([head] + rows)
+    if hub_rows:
+        shown_hubs = hub_rows[:_STATE_NAMES_LISTED]
+        rationale_note += "\n" + _tool_hint("graphlore_impact", (
+            f"Not walked past, each touched by more than {_DATAFLOW_HUB} definitions "
+            "(a field most of the project shares, where one more hop would list most "
+            "of it): "
+            + ", ".join(f"{labels.get(nid, nid)} ({n} {word})" for nid, n, word in shown_hubs)
+            + (f", +{len(hub_rows) - len(shown_hubs)} more" if len(hub_rows) > len(shown_hubs)
+               else "")
+            + ". graphlore_impact on one of them, with relations='dataflow', walks it."))
     if dataflow:
         rationale_note += "\n" + _DATAFLOW_NOTE
     return _fmt(payload, as_json, _with_note(text + rationale_note, view))

@@ -2235,6 +2235,7 @@ def _hop_records(
     seeds: Iterable[str] = (),
     exclude: frozenset[str] = frozenset(),
     edge_ok: Callable[[dict], bool] | None = None,
+    expand: Callable[[str], bool] | None = None,
 ) -> dict[str, tuple[int, str, dict | None]]:
     """Like :func:`_hop_distances`, but records HOW each node was reached.
 
@@ -2245,7 +2246,9 @@ def _hop_records(
     containment edges are filtered out); they carry ``None`` as their edge so
     callers can tell them from real hits. ``exclude`` names relations never
     walked, whatever ``relations`` says; ``edge_ok`` rejects single edges (an
-    inferred one, under a strict walk).
+    inferred one, under a strict walk); ``expand`` says whether a node reached
+    (never the start or a seed) is walked on from: one it refuses is listed
+    and goes no further.
     """
     out: dict[str, tuple[int, str, dict | None]] = {start_id: (0, "", None)}
     frontier = deque([(start_id, 0)])
@@ -2256,6 +2259,8 @@ def _hop_records(
     while frontier:
         cur, d = frontier.popleft()
         if d >= max_hops:
+            continue
+        if expand is not None and out[cur][2] is not None and not expand(cur):
             continue
         for nb, e in adj.get(cur, []):
             rel = _rel(e)
@@ -2277,13 +2282,16 @@ def _beyond_hops(
     relations: frozenset[str] | None = None,
     exclude: frozenset[str] = frozenset(),
     edge_ok: Callable[[dict], bool] | None = None,
+    expand: Callable[[str], bool] | None = None,
 ) -> int:
     """How many nodes one more hop past ``max_hops`` would add to ``recs`` (a
     :func:`_hop_records` result walked with the same filters). Zero means the
     walk reached everything it could: the hop limit cut nothing off."""
     more: set[str] = set()
-    for nid, (d, _via, _edge) in recs.items():
+    for nid, (d, _via, edge) in recs.items():
         if d != max_hops:
+            continue
+        if expand is not None and edge is not None and not expand(nid):
             continue
         for nb, e in adj.get(nid, []):
             rel = _rel(e)

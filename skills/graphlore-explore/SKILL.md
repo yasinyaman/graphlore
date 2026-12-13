@@ -263,6 +263,8 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   a native graph); `direction="dependencies"` gives where what it reads comes
   from. By field, not by object, and not through parameters or return values:
   a reader may pass the value to its callers (`graphlore_impact("<reader>")`).
+  A field most of the project reads (a string's length, a logger) is listed
+  but not walked past (`not_walked_past`); start from it to walk it.
 - **"Who calls this endpoint?"** → `graphlore_routes(pattern="/users")`
   gives each route's full path, handler and `callers` (the frontend or client
   code whose requests reach it), and `graphlore_impact("<handler>")` walks from

@@ -44,7 +44,10 @@ All notable changes to this project are documented here. The format is based on
   by one definition alone that never runs beside itself: `one_toucher`, one
   written only through fresh objects: `fresh_writes`). Leads to confirm
   with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
-  built before schema 8 is answered with `code: rebuild`.
+  built before schema 8 is answered with `code: rebuild`. `languages_not_read`
+  names the languages whose state the graph holds and the tool cannot judge;
+  on a graph with none it reads, the reply says it could give no candidate
+  and that this is no evidence of no race, rather than "no candidates".
 
 - **`graphlore_impact(relations="dataflow")`: where a written value goes.**
   The walk follows only a definition's writes to the variables, fields,
@@ -87,6 +90,17 @@ All notable changes to this project are documented here. The format is based on
   the config block written by hand, the commands for an older Claude Code) and
   `docs/tools.md` has "The graph in a browser" (what graph.html holds). The
   website's landing page links to the full list of questions.
+
+- **A data-flow walk stops at a field most of the project shares.**
+  `graphlore_impact(relations="dataflow")` lists a field or variable that
+  more than 50 definitions read (toward the writers: write) but does not walk
+  past it, and names each in `not_walked_past` with its count and in a line
+  under the rows. On nginx, `ngx_str_t.len` (487 readers) and
+  `ngx_str_t.data` (580) made every walk from a parser reach most of the
+  project at its second hop: `ngx_http_json_insert_path` gave 613 rows at two
+  hops, now 21 at three, all of them the JSON module's own data. More than 50
+  is past the 99th percentile of readers per state node on ten repositories
+  in six languages. Walked from such a field, the walk goes on as before.
 
 ### Fixed
 - **C, C++: a member read or written through a field declared with the typedef

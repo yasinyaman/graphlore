@@ -5121,6 +5121,67 @@ def test_impact_dataflow_follows_a_written_value_to_its_readers(tmp_path, monkey
     assert "dataflow_note" not in plain and "c()" in {r["node"] for r in plain["impacted"]}
 
 
+
+def test_impact_dataflow_does_not_walk_past_a_field_most_code_shares(tmp_path, monkeypatch):
+    """A data-flow walk lists a field read by more than _DATAFLOW_HUB definitions
+    but goes no further (C's `ngx_str_t.len`): its readers would be most of the
+    project. The reply names it; started from the field, the walk goes on."""
+    def fn(i):
+        return {"id": i, "label": f"{i}()", "kind": "function", "language": "c",
+                "source_file": "a.c", "source_location": "L5"}
+
+    def st(i):
+        return {"id": i, "label": i, "kind": "property", "language": "c",
+                "source_file": "a.c", "source_location": "L1"}
+
+    def e(s, t, rel, ctx):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "a.c", "source_location": "L9"}
+
+    many = [f"u{i}" for i in range(server._DATAFLOW_HUB + 1)]
+    _write_graph(tmp_path, {
+        "graph": {"engine": "graphlore", "schema_version": 8},
+        "nodes": [fn("parse"), fn("handler"), fn("tail"), *map(fn, many),
+                  st("len"), st("method"), st("out")],
+        "edges": [
+            e("parse", "len", "writes", "assign"),
+            e("parse", "method", "writes", "assign"),
+            e("handler", "method", "reads", "read"),
+            e("handler", "out", "writes", "assign"),
+            e("tail", "out", "reads", "read"),
+            *(e(u, "len", "reads", "read") for u in many),
+            *(e(u, "out", "writes", "assign") for u in many),
+        ],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    out = json.loads(server.graphlore_impact("parse", relations="dataflow", hops=4,
+                                             as_json=True))
+    names = {r["node"] for r in out["impacted"]}
+    # the shared field is listed, its readers are not; the specific one is walked
+    assert {"len", "method", "handler()", "out", "tail()"} <= names
+    assert not names & {f"{u}()" for u in many}
+    assert out["not_walked_past"] == [{"node": "len", "readers": server._DATAFLOW_HUB + 1}]
+    assert out["beyond_hops"] == 0
+    text = server.graphlore_impact("parse", relations="dataflow", hops=4)
+    assert "Not walked past" in text and "len (51 readers)" in text
+
+    # toward the writers the same rule holds: `out` has 52 writers
+    up = json.loads(server.graphlore_impact("tail", relations="dataflow",
+                                            direction="dependencies", hops=4, as_json=True))
+    assert {r["node"] for r in up["impacted"]} == {"out"}
+    assert up["not_walked_past"] == [{"node": "out", "writers": server._DATAFLOW_HUB + 2}]
+
+    # started from the field itself, it is walked
+    from_hub = json.loads(server.graphlore_impact("len", relations="dataflow", hops=1,
+                                                  as_json=True))
+    assert from_hub["count"] + from_hub["dropped"] == server._DATAFLOW_HUB + 1
+    assert from_hub["not_walked_past"] == []
+    # and a walk that is not the data-flow preset is unchanged
+    plain = json.loads(server.graphlore_impact("parse", relations="state", hops=2,
+                                               as_json=True))
+    assert "not_walked_past" not in plain
+
 def test_impact_leaves_rationale_nodes_out(tmp_path, monkeypatch):
     """A docstring node points at the code it describes; it does not depend on it."""
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
@@ -14850,3 +14911,27 @@ def test_race_candidates_empty_reply_says_so(tmp_path, monkeypatch):
     assert got["candidates"] == [] and got["total"] == 0
     assert got["left_out"] == {"all_locked": 1, "sync:mutex": 1}
     assert "No data-race candidates" in server.graphlore_race_candidates()
+
+
+def test_race_candidates_say_when_the_graph_has_no_language_they_read(tmp_path, monkeypatch):
+    g = _race_graph()
+    keep = {"py", "pyrun"}
+    g["nodes"] = [n for n in g["nodes"] if n["id"] in keep]
+    g["edges"] = [e for e in g["edges"] if e["source"] in keep and e["target"] in keep]
+    _write_graph(tmp_path, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["candidates"] == [] and got["languages_not_read"] == ["python"]
+    text = server.graphlore_race_candidates()
+    assert "could give none" in text and "python" in text and "no evidence" in text
+
+    # beside a language it reads, the reply names what it left unread
+    full = tmp_path / "full"
+    full.mkdir()
+    _write_graph(full, _race_graph())
+    monkeypatch.setattr(server.config, "PROJECT_DIR", full)
+    server._GRAPH_CACHE.clear()
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["languages_not_read"] == ["python"] and got["candidates"]
+    text = server.graphlore_race_candidates()
+    assert "Not read for concurrency: the state of python code" in text

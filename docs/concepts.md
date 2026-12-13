@@ -700,7 +700,10 @@ The tools use it in four places:
   on another thread, under a lock, in unsafe code or through a fresh object.
   It is a walk by field and variable: two objects of one type share a field's
   node, and a value handed on through parameters or return values is not
-  followed.
+  followed. A field or variable that more than 50 definitions read (toward
+  the writers: write), such as C's `ngx_str_t.len` or a logger, is listed
+  but not walked past, since one hop more would be most of the project; the
+  reply names each in `not_walked_past`, and the walk started from it goes on.
 - `graphlore_surprises` lists, beside the edges, the state written in one file
   and read or written in another (`shared_state`), strongest first. Each row's
   `pairs` say, per writer and other definition touching the state, whether a
