@@ -59,6 +59,23 @@ def test_neighbors(project):
     assert ("returns", "Response") in rels
 
 
+def test_neighbors_rows_say_where_each_neighbour_is(tmp_path, monkeypatch):
+    """A neighbour with a place in the source carries its file and line, so the
+    next step reads it without another lookup; an external one carries none."""
+    _write_graph(tmp_path, {"nodes": [
+        {"id": "a", "label": "a()", "source_file": "m.py", "source_location": "L3"},
+        {"id": "b", "label": "b()", "source_file": "n.py", "source_location": "L7"},
+        {"id": "os", "label": "os", "type": "external"},
+    ], "links": [{"source": "b", "target": "a", "relation": "calls"},
+                 {"source": "a", "target": "os", "relation": "imports"}]})
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    rows = json.loads(server.graphlore_neighbors("a", as_json=True))["neighbors"]
+    by = {r["node"]: r for r in rows}
+    assert (by["b()"]["file"], by["b()"]["line"], by["b()"]["direction"]) == ("n.py", 7, "in")
+    assert "file" not in by["os"] and "line" not in by["os"]
+
+
 def test_neighbors_lists_both_directions_of_a_mutual_edge(tmp_path, monkeypatch):
     # A references B and B references A: two rows, one per direction
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
@@ -1008,6 +1025,33 @@ def test_build_with_the_native_engine_refuses_what_it_cannot_do(tmp_path, monkey
     (tmp_path / "f.txt").write_text("x", encoding="utf-8")
     monkeypatch.setattr(server.engine, "available", lambda: True)
     assert "not a directory" in server.graphlore_build("f.txt")
+
+
+def test_build_answers_in_json_on_every_path(tmp_path, monkeypatch):
+    """as_json=True: a build, a re-clustering and every refusal are one JSON
+    object, and a refusal is an error (isError over MCP), the path guard too."""
+    calls = []
+    _fake_native(monkeypatch, tmp_path, calls)
+    out = json.loads(server.graphlore_build(".", as_json=True))
+    assert out["engine"] == "native" and "graph.json ready" in out["output"]
+    assert out["report"]["nodes"] == 36
+    monkeypatch.setattr(server.engine, "cluster",
+                        lambda gp, **kw: {"communities": 1, "modularity": 0.0})
+    monkeypatch.setattr(server.engine, "render_communities", lambda report: "1 community")
+    out = json.loads(server.graphlore_build(".", cluster_only=True, as_json=True))
+    assert out["communities"]["communities"] == 1
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "graphify")
+    assert "removed" in json.loads(server.graphlore_build(".", as_json=True))["error"]
+    monkeypatch.setenv("GRAPHLORE_ENGINE", "native")
+    (tmp_path / "f.txt").write_text("x", encoding="utf-8")
+    assert "not a directory" in json.loads(server.graphlore_build("f.txt", as_json=True))["error"]
+    monkeypatch.setattr(server.engine, "build", lambda target, **kw: "ERROR: boom")
+    assert json.loads(server.graphlore_build(".", as_json=True))["error"] == "ERROR: boom"
+    monkeypatch.setattr(server, "RESTRICT_PATHS", True)
+    assert "escapes the project" in json.loads(
+        server.graphlore_build("/etc", as_json=True))["error"]
+    res = _call_over_mcp("graphlore_build", {"path": "/etc"})
+    assert res.is_error is True and "escapes the project" in res.structured_content["error"]
 
 
 def test_build_native_error_and_a_graph_graphify_built(tmp_path, monkeypatch):

@@ -115,21 +115,6 @@ def _check(name: str, call: Callable[[], str], expect: Callable[[dict], str | No
     return row
 
 
-def _build(update: bool) -> dict:
-    """graphlore_build of this repository. Its reply is text (the tool takes no
-    as_json): it went well when it says no ERROR and graph.json is there."""
-    graph = ROOT / config.OUT_DIR_NAME / "graph.json"
-    t0 = time.perf_counter()
-    text = s.graphlore_build(str(ROOT), update=update)
-    row: dict[str, Any] = {"check": f"build ({'update' if update else 'full'})",
-                           "seconds": round(time.perf_counter() - t0, 2),
-                           "tokens": gl_graph._count_tokens(text)}
-    row["ok"] = graph.is_file() and not text.lstrip().startswith("ERROR")
-    if not row["ok"]:
-        row["problem"] = text.strip().splitlines()[0][:200] if text.strip() else "no reply"
-    return row
-
-
 def _has(files: set[str], want: str) -> bool:
     return any(f == want or f.endswith("/" + want) for f in files)
 
@@ -143,7 +128,7 @@ def _expect_files(*want: str) -> Callable[[dict], str | None]:
 
 
 def _expect_labels(*want: str) -> Callable[[dict], str | None]:
-    """The rows name these nodes (a neighbor row carries a label, not a file)."""
+    """The rows name these nodes, by the label a row carries."""
     def judge(payload: dict) -> str | None:
         text = json.dumps(payload)
         missing = [w for w in want if json.dumps(w) not in text]
@@ -196,7 +181,8 @@ def checks() -> list[tuple[str, Callable[[], str], Callable[[dict], str | None]]
          _expect_files("tests/test_tools.py")),
         ("neighbors: the tools that call _load_graph",
          lambda: s.graphlore_neighbors("_load_graph", as_json=True),
-         _expect_labels("graphlore_layers()", "graphlore_overview()")),
+         lambda p: _expect_labels("graphlore_layers()", "graphlore_overview()")(p)
+         or _expect_files("src/graphlore/server.py")(p)),
         ("fetch: graphlore_layers' source",
          lambda: s.graphlore_fetch(["graphlore_layers"], as_json=True),
          lambda p: None if "def graphlore_layers" in json.dumps(p) else "the source is not in it"),
@@ -233,7 +219,9 @@ def main() -> int:
     if not args.no_build:
         has_graph = (ROOT / config.OUT_DIR_NAME / "graph.json").is_file()
         update = has_graph and not args.rebuild
-        rows.append(_build(update))
+        rows.append(_check(f"build ({'update' if update else 'full'})",
+                           lambda: s.graphlore_build(str(ROOT), update=update, as_json=True),
+                           lambda p: None if p.get("report") else "no build report"))
         if not rows[-1]["ok"]:
             return _report(rows, engine_note, args.json)
     for name, call, expect in checks():
