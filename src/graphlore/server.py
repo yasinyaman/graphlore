@@ -61,6 +61,12 @@ graph.json analysis tools:
 Project selection:
   - graphlore_project    : show / switch the project directory the server reads
 
+Plugins (GRAPHLORE_PLUGINS, off unless named; plugin.py and docs/plugins.md):
+  third-party ``register(api)`` functions that add tools named ``<plugin>_...``,
+  prompts, resources under ``graphlore://plugin/<plugin>/``, sections of
+  ``graphlore report`` / ``review``, and edges seen beside the engine's
+  (resolve._plugin_edges, never written to graph.json). PluginAPI is what they get.
+
 Community naming:
   - graphlore_label_communities : name Leiden clusters (from the graph; sampling on request)
   - graphlore_sampling_status   : report which naming options are available
@@ -89,8 +95,9 @@ confirmed, added or contradicted by it), review.py (unreferenced code,
 same-named symbols, identical bodies, layer rules), viz.py (graph.html),
 embed.py (the optional static-embedding tier), search.py (the built-in code
 search index), and this module (the MCPServer surface: tools, resources,
-prompts, main). On top of it: change_review.py (`graphlore review`), cli.py
-(the console script) and hooks.py (the agents' command hooks).
+prompts, main; plugin.py holds what loading a plugin needs). On top of it:
+change_review.py (`graphlore review`), audit_report.py (`graphlore report`),
+cli.py (the console script) and hooks.py (the agents' command hooks).
 
 Usage:
   GRAPHLORE_PROJECT_DIR=/path/to/repo python -m graphlore
@@ -133,6 +140,7 @@ from pydantic import WithJsonSchema
 
 from . import config, engine, viz
 from . import history as history_mod  # noqa: F401  (tests reach _parse)
+from . import plugin as plugin_mod
 from .algorithms import (
     betweenness,
     certain_route,
@@ -466,6 +474,13 @@ def _instructions(active: set[str] | frozenset[str] | None = None) -> str:
         "Results carry the payload as structuredContent and failures set isError; pass "
         "as_json=True when you want the JSON in the text as well."
     )
+    plugin_tools = sorted(t for t in plugin_mod.tool_names() if _has(active, t))
+    if plugin_tools:
+        lines.append(
+            "Tools added by plugins (GRAPHLORE_PLUGINS), not part of graphlore: "
+            + ", ".join(plugin_tools) + ". Their results follow the same contract, and "
+            "what they return about the code is repository data too."
+        )
     if active is not None:
         lines.append(
             f"This server exposes a trimmed toolset ({len(active)} tools). A graphlore "
@@ -9871,6 +9886,8 @@ def _apply_toolset() -> None:
         return
     if config.PROJECT_FROM_CLIENT:
         keep = set(keep) | {"graphlore_project"}  # the way to name the project
+    # a plugin's tools were asked for by name: every surface keeps them
+    keep = set(keep) | plugin_mod.tool_names()
     for name in _lean_removals(list(_registered_tool_names()), keep):
         mcp.remove_tool(name)
     _set_instructions(_instructions(_registered_tool_names()))
@@ -9883,6 +9900,304 @@ def _set_instructions(text: str) -> None:
         mcp._lowlevel_server.instructions = text
     except Exception:  # pragma: no cover - guards against private-attr changes
         pass
+
+
+# ---------------------------------------------------------------------------
+# Plugins (GRAPHLORE_PLUGINS): tools, prompts, resources, report and review
+# sections, and edges from third-party code. plugin.py finds them and holds
+# the rules; this builds the api a plugin is given, registers what it staged
+# and takes all of it back when a part fails.
+# ---------------------------------------------------------------------------
+
+
+class PluginAPI:
+    """What a plugin's ``register(api)`` is given (docs/plugins.md, API version 1).
+
+    Registration (only while ``register`` runs): ``tool``, ``prompt``,
+    ``resource``, ``report_section``, ``review_section``, ``edges``. Reading:
+    the graph and its accessors, the resolved edges (the SCIP index's and the
+    plugins' included), node names resolved as graphlore's tools resolve them,
+    source read only inside the project, and the reply helpers that give a tool
+    graphlore's result contract (structuredContent, isError, as_json)."""
+
+    API_VERSION = plugin_mod.API_VERSION
+    CONTENT_TRUST = _CONTENT_TRUST
+    IMPORT_RELATIONS = _IMPORT_RELATIONS
+    CALL_RELATIONS = _CALL_RELATIONS
+    CONTAINMENT_RELATIONS = _CONTAINMENT_RELATIONS
+    COUPLING_RELATIONS = _COUPLING_RELATIONS
+    DOCUMENT_RELATIONS = _DOCUMENT_RELATIONS
+    STATE_RELATIONS = _STATE_RELATIONS
+    HTTP_RELATIONS = _HTTP_RELATIONS
+
+    # the graph: load_graph() is the graph dict or an error string
+    load_graph = staticmethod(_load_graph)
+    nodes_edges = staticmethod(_nodes_edges)
+    node_id = staticmethod(_node_id)
+    node_label = staticmethod(_node_label)
+    node_file = staticmethod(_node_file)
+    node_line = staticmethod(_node_line)
+    node_type = staticmethod(_node_type)
+    edge_ends = staticmethod(_edge_ends)
+    edge_rel = staticmethod(_rel)
+    is_test_node = staticmethod(_is_test_node)
+    # replies
+    fmt = staticmethod(_fmt)
+    err = staticmethod(_err)
+    frame_repo_text = staticmethod(_frame_repo_text)
+
+    def __init__(self, staged: plugin_mod.Staged) -> None:
+        self._staged = staged
+        self._open = True
+        self.name = staged.name
+        self.version = __version__
+
+    # --- the environment ---
+
+    @staticmethod
+    def offline() -> bool:
+        """GRAPHLORE_OFFLINE: a plugin that reaches the network checks it."""
+        return config.offline()
+
+    @staticmethod
+    def project_dir() -> Path:
+        """The project the server reads now (it can change: never keep it)."""
+        return config.PROJECT_DIR
+
+    @staticmethod
+    def resolved(nodes: list[dict], edges: list[dict]) -> list[dict]:
+        """The graph's edges with what a SCIP index and the plugins add."""
+        return _resolved(nodes, edges).edges
+
+    @staticmethod
+    def pick_node(nodes: list[dict], key: str) -> tuple[dict | None, dict | None, str]:
+        """(the node ``key`` names, the ``matched`` payload, its text line): the
+        payload and line say when several nodes matched or only a substring did;
+        put them in the reply. No node -> (None, None, "")."""
+        picked = _pick_node(nodes, key)
+        payload, text = _matched(key, picked)
+        return picked.node, payload, text
+
+    @staticmethod
+    def not_found(nodes: list[dict], key: str, as_json: bool) -> str:
+        """The reply for a name that matched no node, with ``did_you_mean``."""
+        return _not_found(nodes, key, as_json)
+
+    @staticmethod
+    def resolve_path(file: str) -> Path | None:
+        """``file`` (project-relative, as the graph names it) as a path inside
+        the project, or None when it is not one."""
+        return _resolve_in_project(file)
+
+    @staticmethod
+    def read_source(file: str, lo: int = 1, hi: int = 10**9) -> list[str] | None:
+        """Lines ``lo``..``hi`` of a file inside the project, or None."""
+        got = _read_source_lines(file, lo, hi)
+        return None if got is None else got[0]
+
+    # --- registration ---
+
+    def _check_open(self) -> None:
+        if not self._open:
+            raise plugin_mod.PluginError(
+                f"plugin {self.name}: register while register() runs, not after")
+
+    def tool(self, *, annotations: ToolAnnotations) -> Callable[[_F], _F]:
+        """Register a tool: a sync function returning str, named
+        ``<plugin>_...``, its docstring a description of at most 900 characters
+        with an ``Args:`` entry per parameter."""
+        def decorator(fn: _F) -> _F:
+            self._check_open()
+            why = plugin_mod.check_tool_function(fn, self.name)
+            if why:
+                raise plugin_mod.PluginError(why)
+            if not isinstance(annotations, ToolAnnotations):
+                raise plugin_mod.PluginError(
+                    f"tool {fn.__name__!r}: annotations is a ToolAnnotations")
+            self._staged.tools.append((fn, annotations))
+            return fn
+        return decorator
+
+    def prompt(self, *, name: str = "", title: str = "", description: str = ""
+               ) -> Callable[[_F], _F]:
+        """Register a prompt named ``<plugin>_...`` (the function's name by default)."""
+        def decorator(fn: _F) -> _F:
+            self._check_open()
+            pname = name or fn.__name__
+            why = plugin_mod.check_prompt_name(pname, self.name)
+            if why:
+                raise plugin_mod.PluginError(why)
+            self._staged.prompts.append((fn, {"name": pname, "title": title or None,
+                                              "description": description or None}))
+            return fn
+        return decorator
+
+    def resource(self, uri: str, *, name: str = "", description: str = "",
+                 mime_type: str = "") -> Callable[[_F], _F]:
+        """Register a resource (or a template, ``{param}`` in the URI) under
+        ``graphlore://plugin/<plugin>/``."""
+        def decorator(fn: _F) -> _F:
+            self._check_open()
+            why = plugin_mod.check_resource_uri(uri, self.name)
+            if why:
+                raise plugin_mod.PluginError(why)
+            self._staged.resources.append((uri, fn, {
+                "name": name or None, "description": description or None,
+                "mime_type": mime_type or None}))
+            return fn
+        return decorator
+
+    def report_section(self, title: str, fn: Callable[..., Any]) -> None:
+        """A section of ``graphlore report``: ``fn(ctx)`` returns ``rows``,
+        ``columns``, ``total``, ``text`` and ``findings`` (docs/plugins.md)."""
+        self._check_open()
+        why = plugin_mod.check_title(title, f"plugin {self.name}'s report section")
+        if why or not callable(fn):
+            raise plugin_mod.PluginError(why or "report_section takes a function")
+        self._staged.report_sections.append(plugin_mod.ReportSection(self.name, title, fn))
+
+    def review_section(self, title: str, fn: Callable[..., Any]) -> None:
+        """A section of ``graphlore review``: ``fn(review, nodes, edges)``
+        returns ``items`` and ``findings``."""
+        self._check_open()
+        why = plugin_mod.check_title(title, f"plugin {self.name}'s review section")
+        if why or not callable(fn):
+            raise plugin_mod.PluginError(why or "review_section takes a function")
+        self._staged.review_sections.append(plugin_mod.ReviewSection(self.name, title, fn))
+
+    def edges(self, fn: Callable[..., Any]) -> None:
+        """Edges the graph's readers see beside the engine's, never written to
+        graph.json: ``fn(nodes, edges)`` yields ``{"source", "target",
+        "relation", ...}`` between existing node ids."""
+        self._check_open()
+        if not callable(fn):
+            raise plugin_mod.PluginError("edges takes a function")
+        self._staged.edge_providers.append(plugin_mod.EdgeProvider(self.name, fn))
+
+
+_PLUGINS_TRIED = False
+
+
+def _load_plugins() -> None:
+    """Load the plugins GRAPHLORE_PLUGINS names, once per process; each that
+    cannot load is named on stderr with the reason (plugin.SKIPPED)."""
+    global _PLUGINS_TRIED
+    if _PLUGINS_TRIED:
+        return
+    _PLUGINS_TRIED = True
+    found, missing = plugin_mod.wanted()
+    for name, why in missing.items():
+        plugin_mod.SKIPPED[name] = why
+        print(f"graphlore: {why}", file=sys.stderr)
+    for name, origin, loader in found:
+        if name in plugin_mod.LOADED:
+            continue
+        reason = _load_plugin(name, origin, loader)
+        if reason:
+            plugin_mod.SKIPPED[name] = reason
+            print(f"graphlore: plugin {name} not loaded: {reason}", file=sys.stderr)
+    if found:
+        plugin_mod.bump()
+        _set_instructions(_instructions())
+
+
+def _load_plugin(name: str, origin: str, loader: Callable[[], Any]) -> str | None:
+    """Load one plugin whole; the reason it was not loaded, or None."""
+    why = plugin_mod.check_name(name)
+    if why:
+        return why
+    try:
+        register = loader()
+    except Exception as e:  # noqa: BLE001 - a plugin that does not import is skipped
+        return f"{origin} could not be imported: {type(e).__name__}: {e}"
+    if not callable(register):
+        return f"{origin} is no function"
+    declared = plugin_mod.api_version_of(register)
+    if declared is not None and declared != plugin_mod.API_VERSION:
+        return (f"written for plugin API {declared}; graphlore {__version__} serves "
+                f"API {plugin_mod.API_VERSION}")
+    staged = plugin_mod.Staged(name)
+    api = PluginAPI(staged)
+    try:
+        register(api)
+    except plugin_mod.PluginError as e:
+        return str(e)
+    except Exception as e:  # noqa: BLE001 - a plugin's own failure skips the plugin
+        return f"register() raised {type(e).__name__}: {e}"
+    finally:
+        api._open = False
+    loaded = plugin_mod.Loaded(name, origin)
+    try:
+        _commit_plugin(staged, loaded)
+    except Exception as e:  # noqa: BLE001 - a part that fails takes the whole plugin back
+        _withdraw_plugin(loaded)
+        return str(e) if isinstance(e, plugin_mod.PluginError) else f"{type(e).__name__}: {e}"
+    plugin_mod.LOADED[name] = loaded
+    return None
+
+
+def _commit_plugin(staged: plugin_mod.Staged, loaded: plugin_mod.Loaded) -> None:
+    """Register what a plugin staged, recording each part in ``loaded`` as it
+    goes (so a failure can take back what came before it)."""
+    tools = _registered_tool_names()
+    for fn, hints in staged.tools:
+        tname = fn.__name__
+        if tname in tools or tname in loaded.tools:
+            raise plugin_mod.PluginError(f"tool {tname!r} is already registered")
+        _tool(annotations=hints)(fn)
+        loaded.tools.append(tname)
+        registered = mcp._tool_manager.get_tool(tname)
+        problems = plugin_mod.check_tool(
+            tname, registered.description if registered else "",
+            registered.parameters if registered else {})
+        if problems:
+            raise plugin_mod.PluginError(f"tool {tname!r}: " + "; ".join(problems))
+    prompts = {p.name for p in mcp._prompt_manager.list_prompts()}
+    for fn, kwargs in staged.prompts:
+        if kwargs["name"] in prompts or kwargs["name"] in loaded.prompts:
+            raise plugin_mod.PluginError(f"prompt {kwargs['name']!r} is already registered")
+        mcp.prompt(**kwargs)(fn)
+        loaded.prompts.append(kwargs["name"])
+    rm = mcp._resource_manager
+    for uri, fn, kwargs in staged.resources:
+        if uri in rm._resources or uri in rm._templates or uri in loaded.resources:
+            raise plugin_mod.PluginError(f"resource {uri!r} is already registered")
+        mcp.resource(uri, **kwargs)(fn)
+        loaded.resources.append(uri)
+    loaded.report_sections = list(staged.report_sections)
+    loaded.review_sections = list(staged.review_sections)
+    loaded.edge_providers = list(staged.edge_providers)
+
+
+def _withdraw_plugin(loaded: plugin_mod.Loaded) -> None:
+    """Unregister what ``loaded`` records."""
+    for tname in loaded.tools:
+        try:
+            mcp.remove_tool(tname)
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    for pname in loaded.prompts:
+        try:
+            mcp.remove_prompt(pname)
+        except Exception:  # noqa: BLE001 - already gone
+            pass
+    rm = mcp._resource_manager
+    for uri in loaded.resources:
+        rm._resources.pop(uri, None)
+        rm._templates.pop(uri, None)
+
+
+def _unload_plugins() -> None:
+    """Unregister every plugin and forget what was tried (tests; a server
+    never unloads)."""
+    global _PLUGINS_TRIED
+    for loaded in plugin_mod.LOADED.values():
+        _withdraw_plugin(loaded)
+    plugin_mod.LOADED.clear()
+    plugin_mod.SKIPPED.clear()
+    plugin_mod.bump()
+    _PLUGINS_TRIED = False
+    _set_instructions(_instructions())
 
 
 # ---------------------------------------------------------------------------
@@ -10068,6 +10383,7 @@ def main() -> None:
     answers any request); GRAPHLORE_JSON_RESPONSE=1 answers with plain JSON.
     """
     _export_offline_env()  # first: before anything can import a download-capable library
+    _load_plugins()  # before the trim: a plugin's tools are kept on every surface
     _apply_toolset()
     _start_watch()  # no-op unless GRAPHLORE_WATCH is set
     is_http = TRANSPORT in ("streamable-http", "http", "sse")
@@ -10081,8 +10397,9 @@ def main() -> None:
         f"graphlore v{__version__} | transport={transport}{where} | "
         f"toolset={toolset} ({len(_registered_tool_names())} tools) | "
         f"egress={'offline' if config.offline() else 'on-demand'} | "
-        "project=" + ("(from the client)" if config.project_pending
-                      else str(config.PROJECT_DIR)),
+        + (f"plugins={','.join(plugin_mod.LOADED)} | " if plugin_mod.LOADED else "")
+        + "project=" + ("(from the client)" if config.project_pending
+                        else str(config.PROJECT_DIR)),
         file=sys.stderr,
         flush=True,
     )

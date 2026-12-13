@@ -66,6 +66,11 @@ stops at 20,000 characters with a line saying so (`--format json` has
 everything). An empty "what depends on it" means no edge was indexed, not that
 nothing depends on the code.
 
+A [plugin](plugins.md) that `GRAPHLORE_PLUGINS` enables can add a section,
+printed after these as `#### <title> (plugin `name`)` with each line a code
+span; in the JSON it is under `plugins`, and one that failed is named in
+`plugin_errors`. A plugin adds no `--fail-on` gate.
+
 ## In GitHub Actions
 
 ```yaml

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config, engine
+from . import plugin as plugin_mod
 from . import server as srv
 from .graph import (
     _IMPORT_CYCLE_TIERS,
@@ -419,6 +420,7 @@ def analyze(base: str = "HEAD~1", head: str = "HEAD", *, build: bool = True, hop
     dependents and tests are the whole workspace graph's.
     """
     global _cwd
+    srv._load_plugins()  # GRAPHLORE_PLUGINS: their review sections
     repo = repo.strip().strip("/")
     if repo:
         repos = srv._workspace()
@@ -516,7 +518,7 @@ def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str
         "untested": tests["untested"],
     }
     failed = [g for g in fail_on if gates[g]]
-    return {
+    review: dict[str, Any] = {
         "base": base, "head": head, "merge_base": merge[:12], "head_commit": head_sha[:12],
         **({"repo": repo} if repo else {}),
         "dirty_worktree": dirty,
@@ -533,6 +535,25 @@ def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str
         "fail_on": list(fail_on), "failed": failed,
         "content_trust": srv._CONTENT_TRUST,
     }
+    review["plugins"], review["plugin_errors"] = _plugin_sections(review, nodes, edges)
+    return review
+
+
+def _plugin_sections(review: dict[str, Any], nodes: list[dict], edges: list[dict]
+                     ) -> tuple[list[dict[str, Any]], list[str]]:
+    """Each enabled plugin's review section (``api.review_section``), given a
+    copy of the review; one that raises or returns something malformed is left
+    out and named in the errors. A plugin adds no gate."""
+    parts: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for sec in plugin_mod.review_sections():
+        try:
+            with srv._collector_paused():
+                raw = sec.fn(json.loads(json.dumps(review, default=str)), nodes, edges)
+            parts.append(plugin_mod.review_part(sec.plugin, sec.title, raw))
+        except Exception as e:  # noqa: BLE001 - a plugin's failure costs its section
+            errors.append(f"plugin {sec.plugin} ({sec.title}): {type(e).__name__}: {e}")
+    return parts, errors
 
 
 # --- rendering ------------------------------------------------------------------
@@ -543,6 +564,14 @@ def _code(text: object) -> str:
     s = str(text).replace("\n", " ").replace("\r", " ")
     s = s.replace("`", "ˋ")
     return f"`{s}`" if s else "``"
+
+
+def _md_text(text: object) -> str:
+    """Text that is no code, with what Markdown would read as markup escaped."""
+    s = str(text).replace("\n", " ").replace("\r", " ")
+    for ch in "\\`*_[]<>#|@":
+        s = s.replace(ch, "\\" + ch)
+    return s
 
 
 def render_markdown(r: dict[str, Any]) -> str:
@@ -638,6 +667,19 @@ def render_markdown(r: dict[str, Any]) -> str:
             out.append(f"- {flag}: {_code(v['site'])} imports {_code(v['to_file'])} "
                        f"(layer {_code(v['layer'])})")
         out.append("")
+    for part in r.get("plugins") or []:
+        out.append(f"#### {_md_text(part['title'])} (plugin {_code(part['plugin'])})")
+        for f in part["findings"]:
+            out.append(f"- {f['severity']}: {_code(f['title'])}"
+                       + (f" — {_code(f['evidence'])}" if f["evidence"] else ""))
+        out += [f"- {_code(item)}" for item in part["items"]]
+        if part["total"] > len(part["items"]):
+            out.append(f"\n({part['total'] - len(part['items'])} more not listed.)")
+        if not part["findings"] and not part["items"]:
+            out.append("Nothing to say.")
+        out.append("")
+    for e in r.get("plugin_errors") or []:
+        out.append(f"> A plugin's section could not be read: {_code(e)}\n")
     if not r["files"]:
         out.append("No structural change: nothing for the graph to say.\n")
     out.append("<sub>Deterministic, offline: read from the code graph by graphlore; "

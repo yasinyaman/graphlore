@@ -8,7 +8,9 @@ so. The subcommands are for setting a client up:
   client's MCP config needs (``clients.py``);
 - ``graphlore clients`` lists the clients it knows;
 - ``graphlore agents-md`` prints, or merges into a file, the usage guide for
-  agents that read AGENTS.md / GEMINI.md and the like (``agents_md.py``).
+  agents that read AGENTS.md / GEMINI.md and the like (``agents_md.py``);
+- ``graphlore plugins`` lists the installed plugins, which ones
+  ``GRAPHLORE_PLUGINS`` enables, and what each adds (``plugin.py``).
 
 and two read the code graph with no client at all:
 
@@ -104,6 +106,46 @@ def _cmd_agents_md(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_plugins(args: argparse.Namespace) -> int:
+    """The installed plugins and the ones GRAPHLORE_PLUGINS names: each enabled
+    one is loaded, to say what it adds or why it was not loaded."""
+    import os
+
+    from . import plugin
+
+    if args.enable is not None:
+        os.environ["GRAPHLORE_PLUGINS"] = args.enable
+    installed = plugin.entry_points()
+    asked, missing = plugin.wanted()
+    if asked or missing:
+        from . import server  # registers graphlore's own tools first
+
+        server._load_plugins()
+    print(f"GRAPHLORE_PLUGINS={os.environ.get('GRAPHLORE_PLUGINS', '')!r}")
+    if not installed and not asked and not missing:
+        print("No plugin installed (entry point group graphlore.plugins), and none named.")
+        return 0
+    names = list(dict.fromkeys([*sorted(installed), *(n for n, _o, _l in asked), *missing]))
+    failed = False
+    for name in names:
+        origin = (f"entry point {name} ({installed[name].value})" if name in installed
+                  else next((o for n, o, _l in asked if n == name), "not found"))
+        if name in plugin.LOADED:
+            info = plugin.LOADED[name].summary()
+            print(f"{name:20} loaded       {origin}")
+            for key in ("tools", "prompts", "resources", "report_sections", "review_sections"):
+                if info[key]:
+                    print(f"{'':20}   {key.replace('_', ' ')}: {', '.join(info[key])}")
+            if info["edge_providers"]:
+                print(f"{'':20}   edge providers: {info['edge_providers']}")
+        elif name in plugin.SKIPPED:
+            failed = True
+            print(f"{name:20} NOT LOADED   {origin}\n{'':20}   {plugin.SKIPPED[name]}")
+        else:
+            print(f"{name:20} installed    {origin} (not in GRAPHLORE_PLUGINS)")
+    return 1 if failed else 0
+
+
 def _use_project(project: str) -> None:
     """Make ``--project`` the directory the tools read, before they are loaded."""
     if not project:
@@ -172,6 +214,16 @@ def _parser() -> argparse.ArgumentParser:
     a.add_argument("--write", metavar="PATH",
                    help="merge it into this file (between its graphlore markers)")
     a.set_defaults(fn=_cmd_agents_md)
+    pl = sub.add_parser("plugins", help="the installed plugins, the enabled ones and what "
+                                        "each adds (GRAPHLORE_PLUGINS)",
+                        description="Lists the plugins installed (entry point group "
+                                    "graphlore.plugins) and loads the ones GRAPHLORE_PLUGINS "
+                                    "names, to show what each adds or why it was not loaded. "
+                                    "Exit 1 when a named plugin did not load.")
+    pl.add_argument("--enable", default=None, metavar="NAMES",
+                    help="check these instead of GRAPHLORE_PLUGINS: names, "
+                         "package.module:register specs, or all")
+    pl.set_defaults(fn=_cmd_plugins)
     r = sub.add_parser("review", help="what a commit range changes, read off the code graph",
                        description="A deterministic report of a commit range: the definitions "
                                    "it touches, what depends on them, the tests that reach them, "

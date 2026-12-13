@@ -134,6 +134,16 @@ Each prompt is rendered for the active toolset: a step whose tool is switched of
 is left out, or replaced by one that is on (`trace_bug` uses `graphlore_impact`
 where `graphlore_path` is off).
 
+## Tools from plugins
+
+A [plugin](plugins.md) that `GRAPHLORE_PLUGINS` enables adds tools named
+`<plugin>_...` (and prompts, and resources under `graphlore://plugin/<plugin>/`).
+They are not among the 33, every toolset keeps them, the server's instructions
+name them as a plugin's, and their results carry what this page describes. Edges
+a plugin adds are walked by the node tools beside the graph's, each with
+`resolved_by: "plugin:<name>"`, and a reply's `resolved_edges.plugin_edges`
+says how many each plugin added.
+
 ## What a result carries
 
 - **Tool annotations** (`read_only_hint`, `destructive_hint`, titles) tell the model which tools are safe to call freely vs. which mutate state.

@@ -231,12 +231,13 @@ search index's BM25 tier. These are the exceptions:
 | A SCIP index (`GRAPHLORE_SCIP`) | Never: graphlore reads a local file an indexer made; it runs no indexer | Unchanged |
 | Native engine (`graphlore-engine`, `graphlore_build`) | Never: its grammars are compiled into the wheel and a build reads local files only | Unchanged |
 | A custom `GRAPHLORE_SEMANTIC_BACKEND` | Whatever that code does | **Not constrained** — graphlore cannot see inside it |
+| A plugin `GRAPHLORE_PLUGINS` enables ([plugins](plugins.md)) | Whatever its code does | **Not constrained** — graphlore cannot see inside it; a plugin is asked to check `api.offline()` |
 | HTTP transports | Inbound only (the server listens) | Unchanged |
 | OAuth on HTTP (`GRAPHLORE_AUTH_ISSUER`, the `remote` extra) | At the first token: the provider's metadata (RFC 8414 / OpenID discovery) and its signing keys (JWKS), then the keys again when they change (cached an hour) | Refused at start-up: the server exits with the reason |
 
 What graphlore enforces is its own side: it refuses the calls above and sets the
 Hugging Face offline flags for itself and its children. What a custom backend
-does beyond that is its own. For a guarantee, pair the switch with
+or a plugin does beyond that is its own. For a guarantee, pair the switch with
 a network policy (an egress firewall, a container without a route out). The
 boot banner on stderr prints `egress=offline` or `egress=on-demand`.
 
@@ -315,6 +316,7 @@ checked against the compilers, and the roadmap.
 | `GRAPHLORE_ALLOWED_HOSTS` | _(unset)_ | DNS-rebinding `Host` allowlist for HTTP (comma-separated, `:*` port wildcards; `*` disables). Unset = SDK default: loopback-only when bound to loopback |
 | `GRAPHLORE_TOOLSET` | `lean` | `lean` (12 core exploration tools) \| `full` (all 33) \| `locate` (minimal locate-first surface; falls back to `lean` when the configured backend is unavailable). See [Which toolset](#which-toolset) |
 | `GRAPHLORE_TOKENIZER` | _(heuristic)_ | `tiktoken` → exact token counts (needs the `[tiktoken]` extra); else chars/3.5 estimate |
+| `GRAPHLORE_PLUGINS` | _(none)_ | The [plugins](plugins.md) to load: installed ones by name (entry point group `graphlore.plugins`), `all`, or `name=package.module:register`; comma-separated. Unset, empty or `off` loads none. Read at start-up; `graphlore plugins` says what each adds or why it did not load |
 | `GRAPHLORE_SEMANTIC_BACKEND` | _(auto)_ | Search backend of `graphlore_locate` and the duplication scan: unset / `auto` / `builtin` → the built-in index; or `module.path:Factory` implementing `search`/`find_related` (its module is checked at boot, the factory at the first call) |
 | `GRAPHLORE_EMBED_MODEL` | `minishlab/potion-code-16M-v2` | The built-in index's dense tier (`[embed]` extra): a Hugging Face model id, a local model directory, or `off` for BM25 only |
 | `GRAPHLORE_EMBED_LOAD_TIMEOUT` | `20` | Seconds a search call waits for the embedding model to load (on first use, its download) before it answers with BM25 alone and says so; the load goes on in the background and a later call uses the model. `0` never waits |

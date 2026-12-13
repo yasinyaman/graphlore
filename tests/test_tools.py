@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from graphlore import graph as graph_mod
 from graphlore import server, spans
 
@@ -11760,24 +11762,20 @@ def _listed_tools():
 
 
 def test_every_parameter_has_a_description_and_descriptions_stay_short():
+    # plugin.check_tool holds the rules, for graphlore's tools and a plugin's alike:
+    # Args: moved onto the parameters (each described), a description of at most
+    # 900 characters (Claude Code cuts one at 4,096) whose first line is a whole
+    # sentence (omp lists a tool by it), an input schema under 5,000 bytes (Codex
+    # compacts a larger one) and a name omp and Gemini CLI keep whole
+    # (mcp__graphlore_graphlore_<tool> at most 64 characters, mcp_graphlore_<tool> 63)
+    from graphlore import plugin
+
     tools = _listed_tools()
     for t in tools:
-        assert "Args:" not in (t.description or ""), t.name
-        # Claude Code cuts an upfront description at 4,096 characters
-        assert len(t.description or "") <= 900, (t.name, len(t.description))
-        for name, prop in (t.input_schema.get("properties") or {}).items():
-            assert prop.get("description"), (t.name, name)
-        # Codex compacts an input schema over 5,000 bytes
-        assert len(json.dumps(t.input_schema).encode()) < 5000, t.name
-        # Gemini CLI names a tool mcp_<server>_<tool>, at most 63 characters
+        assert plugin.check_tool(t.name, t.description, t.input_schema) == [], t.name
         assert len(f"mcp_graphlore_{t.name}") <= 63, t.name
-        # omp cuts a name over 64 characters; the plugin's server is
-        # `graphlore:graphlore` there, and its tools mcp__graphlore_graphlore_<tool>
-        assert len(f"mcp__graphlore_graphlore_{t.name}") <= 64, t.name
-        # omp lists a tool by the first line of its description (the rest is
-        # behind `--help`): that line is a whole sentence
-        first = (t.description or "").splitlines()[0]
-        assert first.rstrip().endswith((".", "?", ")")) and len(first) <= 100, (t.name, first)
+    assert plugin.check_tool("x" * 40, "Too long a name.", {})  # the rules do refuse
+    assert plugin.check_tool("ok", "No sentence", {})
     total = sum(len(json.dumps({"name": t.name, "description": t.description,
                                 "inputSchema": t.input_schema})) for t in tools)
     # what the full surface costs a client's context (~12k tokens); a new tool
@@ -11802,23 +11800,16 @@ def test_instructions_stay_under_what_clients_keep():
 
 
 def test_input_schemas_use_what_every_function_calling_api_takes():
-    rejected = ("anyOf", "oneOf", "allOf", "additionalProperties", "$ref", "$defs",
-                "not", "if")
+    # no anyOf / oneOf / allOf / additionalProperties / $ref / $defs / not / if,
+    # no null or union type, no default of None (plugin._schema_problems, which
+    # a plugin's tools meet too)
+    from graphlore import plugin
 
-    def walk(x, where):
-        if isinstance(x, dict):
-            for k in rejected:
-                assert k not in x, (where, k)
-            assert not isinstance(x.get("type"), list), where
-            assert x.get("type") != "null", where
-            assert not ("default" in x and x["default"] is None), where
-            for k, v in x.items():
-                walk(v, f"{where}/{k}")
-        elif isinstance(x, list):
-            for v in x:
-                walk(v, where)
     for t in _listed_tools():
-        walk(t.input_schema, t.name)
+        assert plugin._schema_problems(t.input_schema, t.name) == [], t.name
+    assert plugin._schema_problems(
+        {"properties": {"x": {"anyOf": [{"type": "integer"}, {"type": "null"}],
+                              "default": None}}}, "x")
 
 
 def test_doc_args_splits_the_block_onto_parameters():
@@ -14650,3 +14641,556 @@ def test_routes_python_starlette_route_table():
     assert {r["framework"] for r in rows} == {"starlette"}
     # `Route` of a file that imports no starlette is somebody else's
     assert server._routes_python(b"from x import Route\nr = [Route('/a', f)]\n") == []
+
+
+# --- plugins (GRAPHLORE_PLUGINS): tools, prompts, resources, sections, edges ------
+
+_PLUGIN_COUNT = '''
+from mcp.types import ToolAnnotations
+
+GRAPHLORE_PLUGIN_API = 1
+
+
+def register(api):
+    @api.tool(annotations=ToolAnnotations(read_only_hint=True))
+    def NAME_count(kind: str = "", as_json: bool = False) -> str:
+        """Count the graph's nodes, optionally those of one kind.
+
+        Args:
+            kind: Only nodes of this type; empty counts every node.
+        """
+        graph = api.load_graph()
+        if isinstance(graph, str):
+            return api.err(graph, as_json)
+        if kind == "boom":
+            return api.err("ERROR: no such kind", as_json, code="bad_kind")
+        nodes, _ = api.nodes_edges(graph)
+        n = sum(1 for x in nodes if not kind or api.node_type(x) == kind)
+        return api.fmt({"count": n}, as_json, f"{n} node(s)")
+'''
+
+
+def _plugin_module(name, extra=""):
+    """A plugin module whose plugin is ``name``: the count tool, then ``extra``
+    (more of ``register``'s body, indented four spaces)."""
+    return _PLUGIN_COUNT.replace("NAME", name) + extra
+
+
+def _fake_entry_point(name, register, value="pkg.mod:register"):
+    class EP:
+        pass
+
+    ep = EP()
+    ep.name, ep.value, ep.load = name, value, lambda: register
+    return ep
+
+
+@pytest.fixture()
+def load_plugins(tmp_path_factory, monkeypatch):
+    """``load(env, **modules)``: write each module where Python finds it, set
+    GRAPHLORE_PLUGINS to ``env`` and load; every plugin is unloaded after."""
+    import importlib
+    import sys
+    import textwrap
+
+    from graphlore import plugin as plugin_mod
+
+    root = tmp_path_factory.mktemp("plugmods")
+    monkeypatch.syspath_prepend(str(root))
+
+    def load(env, **modules):
+        for mod, text in modules.items():
+            (root / f"{mod}.py").write_text(textwrap.dedent(text), encoding="utf-8")
+            sys.modules.pop(mod, None)
+        importlib.invalidate_caches()
+        monkeypatch.setenv("GRAPHLORE_PLUGINS", env)
+        server._unload_plugins()
+        server._load_plugins()
+        return plugin_mod
+
+    yield load
+    server._unload_plugins()
+
+
+def _tool_names():
+    return {t.name for t in _listed_tools()}
+
+
+def test_no_plugin_loads_unless_graphlore_plugins_names_it(project, monkeypatch, capsys):
+    """An installed plugin runs code in the server: nothing is loaded until
+    GRAPHLORE_PLUGINS names it, and `off` is nothing too."""
+    from graphlore import plugin as plugin_mod
+
+    called = []
+    monkeypatch.setattr(plugin_mod, "entry_points", lambda: {
+        "spy": _fake_entry_point("spy", lambda api: called.append(api))})
+    try:
+        for value in (None, "", "off", "none"):
+            if value is None:
+                monkeypatch.delenv("GRAPHLORE_PLUGINS", raising=False)
+            else:
+                monkeypatch.setenv("GRAPHLORE_PLUGINS", value)
+            server._unload_plugins()
+            server._load_plugins()
+            assert called == [] and plugin_mod.LOADED == {} and plugin_mod.SKIPPED == {}
+            assert len(_tool_names()) == 33
+        monkeypatch.setenv("GRAPHLORE_PLUGINS", "spy")
+        server._unload_plugins()
+        server._load_plugins()
+        assert len(called) == 1 and called[0].name == "spy" and "spy" in plugin_mod.LOADED
+    finally:
+        server._unload_plugins()
+
+
+def test_a_plugin_tool_keeps_graphlore_s_result_contract(project, load_plugins):
+    """A plugin's tool goes through graphlore's own registration: the payload
+    is the result's structuredContent, an error sets isError, its Args: are on
+    the input schema, and the server's instructions name it as a plugin's."""
+    import asyncio
+
+    from mcp import Client
+
+    plugin_mod = load_plugins("acme=acme_plugin:register",
+                              acme_plugin=_plugin_module("acme"))
+    assert plugin_mod.SKIPPED == {}
+    assert plugin_mod.LOADED["acme"].summary()["tools"] == ["acme_count"]
+
+    async def go():
+        async with Client(server.mcp) as c:
+            ok = await c.call_tool("acme_count", {})
+            bad = await c.call_tool("acme_count", {"kind": "boom"})
+            tools = (await c.list_tools()).tools
+            return ok, bad, tools
+    ok, bad, tools = asyncio.run(go())
+    assert ok.structured_content == {"count": 5} and not ok.is_error
+    assert ok.content[0].text == "5 node(s)"
+    assert bad.is_error and bad.structured_content["code"] == "bad_kind"
+    (tool,) = [t for t in tools if t.name == "acme_count"]
+    assert tool.input_schema["properties"]["kind"]["description"].startswith("Only nodes")
+    assert "Args:" not in tool.description
+    assert "acme_count" in server.mcp._lowlevel_server.instructions
+    assert "not part of graphlore" in server._instructions()
+    server._unload_plugins()
+    assert "acme_count" not in _tool_names() and len(_tool_names()) == 33
+    assert "acme_count" not in server._instructions()
+
+
+def test_a_plugin_tool_waits_for_the_project_as_graphlore_s_do(project, load_plugins,
+                                                               monkeypatch):
+    import asyncio
+
+    from mcp import Client
+
+    load_plugins("acme=acme_plugin:register", acme_plugin=_plugin_module("acme"))
+    monkeypatch.setattr(server.config, "project_pending", True)
+    monkeypatch.setattr(server, "_ROOTS_ASKED", True)
+
+    async def go():
+        async with Client(server.mcp) as c:
+            return await c.call_tool("acme_count", {})
+    res = asyncio.run(go())
+    assert res.is_error and res.structured_content["code"] == "project_unknown"
+
+
+_BAD_PARTS = {
+    "a tool without its prefix": '''
+    @api.tool(annotations=ToolAnnotations())
+    def count_more() -> str:
+        """Count."""
+        return ""
+''',
+    "a tool named as graphlore's": '''
+    @api.tool(annotations=ToolAnnotations())
+    def graphlore_more() -> str:
+        """Count."""
+        return ""
+''',
+    "an async tool": '''
+    @api.tool(annotations=ToolAnnotations())
+    async def bad_more() -> str:
+        """Count."""
+        return ""
+''',
+    "a tool that returns no str": '''
+    @api.tool(annotations=ToolAnnotations())
+    def bad_more() -> dict:
+        """Count."""
+        return {}
+''',
+    "a parameter that may be None": '''
+    @api.tool(annotations=ToolAnnotations())
+    def bad_more(limit: int | None = None) -> str:
+        """Count the nodes.
+
+        Args:
+            limit: At most this many.
+        """
+        return ""
+''',
+    "a parameter with no Args: entry": '''
+    @api.tool(annotations=ToolAnnotations())
+    def bad_more(limit: int = 3) -> str:
+        """Count the nodes."""
+        return ""
+''',
+    "a description too long": '''
+    @api.tool(annotations=ToolAnnotations())
+    def bad_more() -> str:
+        return ""
+    bad_more.__doc__ = "Count the nodes.\\n\\n" + "word " * 200
+''',
+    "a prompt without its prefix": '''
+    @api.prompt()
+    def onboarding() -> str:
+        return "hi"
+''',
+    "a resource outside the plugin's URIs": '''
+    @api.resource("graphlore://report2")
+    def rep() -> str:
+        return "x"
+''',
+    "register that raises": '''
+    raise RuntimeError("cannot start")
+''',
+    "a report section with no title": '''
+    api.report_section("", lambda ctx: {})
+''',
+}
+
+
+@pytest.mark.parametrize("case", sorted(_BAD_PARTS))
+def test_a_plugin_that_breaks_a_rule_is_not_loaded_at_all(project, load_plugins, capsys,
+                                                          case):
+    """A plugin is loaded whole or not at all: its good tool is taken back with
+    the part that broke a rule, and stderr says why. The server goes on."""
+    prompts = {p.name for p in server.mcp._prompt_manager.list_prompts()}
+    resources = set(server.mcp._resource_manager._resources)
+    plugin_mod = load_plugins("bad=bad_plugin:register",
+                              bad_plugin=_plugin_module("bad", _BAD_PARTS[case]))
+    assert "bad" not in plugin_mod.LOADED and plugin_mod.SKIPPED["bad"]
+    names = _tool_names()
+    assert not {n for n in names if n.startswith("bad_") or n in ("count_more",
+                                                                  "graphlore_more")}
+    assert len(names) == 33
+    assert {p.name for p in server.mcp._prompt_manager.list_prompts()} == prompts
+    assert set(server.mcp._resource_manager._resources) == resources
+    assert "plugin bad not loaded" in capsys.readouterr().err
+
+
+def test_a_plugin_written_for_another_api_or_with_a_bad_name_is_skipped(project, load_plugins):
+    plugin_mod = load_plugins(
+        "old=old_plugin:register,Bad-Name=old_plugin:register",
+        old_plugin=_plugin_module("old").replace("GRAPHLORE_PLUGIN_API = 1",
+                                                 "GRAPHLORE_PLUGIN_API = 2"))
+    assert "plugin API 2" in plugin_mod.SKIPPED["old"]
+    assert "lower-case" in plugin_mod.SKIPPED["Bad-Name"]
+    assert plugin_mod.LOADED == {}
+
+
+def test_two_plugins_cannot_register_the_same_names(project, load_plugins):
+    plugin_mod = load_plugins("acme=acme_plugin:register,acme2=acme_plugin:register",
+                              acme_plugin=_plugin_module("acme"))
+    # the second is named acme2, and its tool acme_count lacks the acme2_ prefix
+    assert "acme" in plugin_mod.LOADED and "acme2_" in plugin_mod.SKIPPED["acme2"]
+
+
+def test_plugins_come_from_entry_points_by_name_or_all(project, load_plugins, monkeypatch):
+    import importlib
+    import sys
+
+    from graphlore import plugin as plugin_mod
+
+    load_plugins("off", one_plugin=_plugin_module("one"), two_plugin=_plugin_module("two"))
+    eps = {name: _fake_entry_point(name, importlib.import_module(f"{name}_plugin").register,
+                                   f"{name}_plugin:register")
+           for name in ("one", "two")}
+    monkeypatch.setattr(plugin_mod, "entry_points", lambda: eps)
+    for env, loaded, skipped in (("one", {"one"}, set()), ("all", {"one", "two"}, set()),
+                                 ("two,nothing", {"two"}, {"nothing"})):
+        monkeypatch.setenv("GRAPHLORE_PLUGINS", env)
+        server._unload_plugins()
+        server._load_plugins()
+        assert set(plugin_mod.LOADED) == loaded and set(plugin_mod.SKIPPED) == skipped
+    assert "no installed plugin" in plugin_mod.SKIPPED["nothing"]
+    assert plugin_mod.LOADED["two"].origin == "entry point two (two_plugin:register)"
+    assert "one_plugin" in sys.modules
+
+
+def test_a_plugin_s_prompts_and_resources_are_served(project, load_plugins):
+    import asyncio
+
+    from mcp import Client
+
+    load_plugins("acme=acme_plugin:register", acme_plugin=_plugin_module("acme", '''
+    @api.prompt(description="Walk the graph with the count first.")
+    def acme_walk(topic: str) -> str:
+        return f"Count, then read {topic}."
+
+    @api.resource("graphlore://plugin/acme/summary")
+    def summary() -> str:
+        return "acme summary"
+
+    @api.resource("graphlore://plugin/acme/node/{name}")
+    def node(name: str) -> str:
+        return "node " + name
+'''))
+
+    async def go():
+        async with Client(server.mcp) as c:
+            p = await c.get_prompt("acme_walk", {"topic": "auth"})
+            r = await c.read_resource("graphlore://plugin/acme/summary")
+            t = await c.read_resource("graphlore://plugin/acme/node/Client")
+            return p, r, t
+    p, r, t = asyncio.run(go())
+    assert "read auth" in p.messages[0].content.text
+    assert r.contents[0].text == "acme summary" and t.contents[0].text == "node Client"
+    server._unload_plugins()
+    assert "graphlore://plugin/acme/summary" not in server.mcp._resource_manager._resources
+    assert "graphlore://plugin/acme/node/{name}" not in server.mcp._resource_manager._templates
+    assert "acme_walk" not in {p.name for p in server.mcp._prompt_manager.list_prompts()}
+
+
+def test_every_surface_keeps_a_plugin_s_tools(project, load_plugins, monkeypatch):
+    """A plugin's tools were asked for by name: the lean surface keeps them,
+    and its instructions name them."""
+    load_plugins("acme=acme_plugin:register", acme_plugin=_plugin_module("acme"))
+    removed: list[str] = []
+    said: list[str] = []
+    with monkeypatch.context() as m:
+        m.setattr(server, "TOOLSET", "lean")
+        m.setattr(server.mcp, "remove_tool", removed.append)
+        m.setattr(server, "_set_instructions", said.append)
+        server._apply_toolset()
+    assert "acme_count" not in removed and "graphlore_cycles" in removed
+    assert "acme_count" in said[-1]
+
+
+def test_main_loads_plugins_before_it_trims_and_names_them_on_stderr(project, load_plugins,
+                                                                       monkeypatch, capsys):
+    load_plugins("off", acme_plugin=_plugin_module("acme"))
+    monkeypatch.setenv("GRAPHLORE_PLUGINS", "acme=acme_plugin:register")
+    server._unload_plugins()
+    order: list[str] = []
+    monkeypatch.setattr(server, "_apply_toolset", lambda: order.append(
+        "trim:" + ",".join(sorted(server.plugin_mod.LOADED))))
+    monkeypatch.setattr(server.mcp, "run", lambda **kw: order.append("run"))
+    server.main()
+    assert order == ["trim:acme", "run"]
+    assert "plugins=acme |" in capsys.readouterr().err
+
+
+_PLUGIN_EDGES = '''
+def register(api):
+    def edges(nodes, edges):
+        return [
+            {"source": "DigestAuth", "target": "Request", "relation": "calls",
+             "source_file": "httpx/_auth.py", "source_location": "L130"},
+            {"source": "Client", "target": "Request", "relation": "calls"},  # in the graph
+            {"source": "nope", "target": "Request", "relation": "calls"},    # no such node
+            {"source": "Client", "target": "Response", "relation": 5},       # no relation
+            {"source": "Request", "target": "DigestAuth", "relation": "references",
+             "confidence": "BOGUS", "extra": "left out"},
+            "not an edge",
+        ]
+    api.edges(edges)
+'''
+
+
+def test_plugin_edges_are_walked_by_the_node_tools_and_never_written(project, load_plugins):
+    """A plugin's edges join the resolved edges every node tool reads, each
+    with resolved_by plugin:<name>; what does not join two nodes, or the graph
+    has already, is dropped and counted; graph.json is not touched."""
+    from graphlore import resolve
+
+    path = project / "graphlore-out" / "graph.json"
+    before = path.read_bytes()
+    g = server._load_graph()
+    nodes, edges = server._nodes_edges(g)
+    assert server._resolved(nodes, edges).edges is edges  # no plugin: the list itself
+    plugin_mod = load_plugins("edgy=edgy_plugin:register,broken=broken_plugin:register",
+                              edgy_plugin=_PLUGIN_EDGES, broken_plugin='''
+def register(api):
+    def edges(nodes, edges):
+        yield {"source": "Client", "target": "DigestAuth", "relation": "calls"}
+        raise ValueError("lost the index")
+    api.edges(edges)
+''')
+    assert set(plugin_mod.LOADED) == {"edgy", "broken"}
+    res = server._resolved(nodes, edges)
+    assert res is server._resolved(nodes, edges)  # cached on the lists
+    added = [e for e in res.edges if e.get("resolved_by")]
+    assert [(e["source"], e["target"], e["relation"], e["confidence"]) for e in added] == [
+        ("DigestAuth", "Request", "calls", "INFERRED"),
+        ("Request", "DigestAuth", "references", "INFERRED")]
+    assert all(e["resolved_by"] == "plugin:edgy" and "extra" not in e for e in added)
+    assert added[0]["source_location"] == "L130"
+    assert res.plugins["edgy"] == {"added": 2, "dropped": 4}
+    assert res.plugins["broken"]["error"] == "ValueError: lost the index"
+    assert res.plugins["broken"]["added"] == 0  # a provider that fails adds nothing
+    assert "edgy: 2 edge(s) added, 4 dropped" in res.note() and "broken: failed" in res.note()
+
+    text = server.graphlore_neighbors("DigestAuth")
+    assert "—calls→ Request" in text and "from plugin:edgy" in text
+    data = json.loads(server.graphlore_neighbors("DigestAuth", as_json=True))
+    assert data["resolved_edges"]["plugin_edges"]["edgy"]["added"] == 2
+    impact = json.loads(server.graphlore_impact("Request", as_json=True))
+    assert any(r["node"] == "DigestAuth" and r.get("resolved_by") == "plugin:edgy"
+               for r in impact["impacted"])
+    assert path.read_bytes() == before
+    server._unload_plugins()
+    assert server._resolved(nodes, edges).edges is edges
+    assert resolve._PLUGIN_CACHE  # kept, but keyed on the plugins loaded
+
+
+_PLUGIN_REPORT = '''
+from graphlore import plugin as _p
+
+def register(api):
+    def section(ctx):
+        assert isinstance(ctx, _p.ReportContext) and ctx.top == 15
+        return {
+            "text": ["<script>alert(1)</script> and *stars*"],
+            "columns": ["name", "where | here"],
+            "rows": [{"name": "<b>bold</b>", "where | here": "a`b|c"}],
+            "findings": [{"severity": "medium", "kind": "hostile", "title": "Hostile <i>",
+                          "evidence": "pkg/api.py:3"},
+                         {"severity": "high", "kind": "hostile", "title": "Hostile <i>",
+                          "evidence": "pkg/core.py:1"}],
+        }
+    api.report_section("Plugin <b>T</b> | x", section)
+    api.report_section("Broken", lambda ctx: {"rows": "not a list"})
+'''
+
+
+def test_report_carries_a_plugin_s_section_escaped(tmp_path, monkeypatch, load_plugins):
+    """A plugin's report section is its own part of `graphlore report`: its
+    findings join the register (marked as the plugin's), its text and rows are
+    escaped in Markdown and HTML alike, and one that fails costs only itself."""
+    from graphlore import audit_report
+
+    _report_repo(tmp_path, monkeypatch)
+    load_plugins("rep=rep_plugin:register", rep_plugin=_PLUGIN_REPORT)
+    r = audit_report.analyze(build=False)
+    (part,) = r["plugins"]
+    assert part["plugin"] == "rep" and part["total"] == 1 and part["listed"] == 1
+    assert part["rows"] == [{"name": "<b>bold</b>", "where | here": "a`b|c"}]
+    (row,) = [f for f in r["findings"] if f["kind"] == "plugin:rep:hostile"]
+    assert row["severity"] == "high" and row["count"] == 2 and row["tool"] == "plugin rep"
+    assert row["evidence"] == ["pkg/api.py:3", "pkg/core.py:1"]
+    assert r["findings"].index(row) < next(i for i, f in enumerate(r["findings"])
+                                           if f["severity"] != "high")
+    assert any("plugin rep (Broken)" in n for n in r["notes"])
+    assert "plugins" in r["untrusted_fields"]
+
+    md = audit_report.render_markdown(r)
+    assert "## Plugin \\<b\\>T\\</b\\> \\| x" in md
+    assert "\\<script\\>alert(1)\\</script\\> and \\*stars\\*" in md
+    assert "<script>alert(1)</script> and" not in md  # prose: escaped, never raw
+    assert "| `<b>bold</b>` | `aˋb\\|c` |" in md  # a row's cells are code spans
+    assert "| name | where \\| here |" in md
+    page = audit_report.render_html(r)
+    assert "<script>alert" not in page and "&lt;script&gt;alert(1)" in page
+    assert "<h2>Plugin &lt;b&gt;T&lt;/b&gt; | x</h2>" in page
+    assert "graphlore's table does not rank it" in md
+
+
+def test_review_carries_a_plugin_s_section(tmp_path, monkeypatch, load_plugins):
+    from graphlore import change_review
+
+    _review_repo(tmp_path, monkeypatch, {"pkg/util.py": "def tidy(x):\n    return x * 2\n"})
+    load_plugins("rev=rev_plugin:register", rev_plugin='''
+def register(api):
+    def section(review, nodes, edges):
+        review["files"].clear()  # a copy: the review keeps its own
+        return {"items": ["<b>tidy</b> changed", "`two`"],
+                "findings": [{"severity": "low", "kind": "x", "title": "note"}]}
+    api.review_section("What rev says", section)
+    api.review_section("Broken", lambda review, nodes, edges: {"items": "no"})
+''')
+    r = change_review.analyze("HEAD~1", "HEAD", build=False)
+    assert r["files"] and r["plugins"][0]["items"] == ["<b>tidy</b> changed", "`two`"]
+    assert r["plugins"][0]["findings"][0]["kind"] == "plugin:rev:x"
+    assert r["plugin_errors"] and "plugin rev (Broken)" in r["plugin_errors"][0]
+    md = change_review.render_markdown(r)
+    assert "#### What rev says (plugin `rev`)" in md
+    assert "- `<b>tidy</b> changed`" in md and "- `ˋtwoˋ`" in md
+    assert "- low: `note`" in md
+    assert "A plugin's section could not be read" in md
+
+
+def test_plugins_command_says_what_each_plugin_adds(project, load_plugins, monkeypatch,
+                                                    capsys):
+    from graphlore import cli
+
+    load_plugins("off", acme_plugin=_plugin_module("acme", '''
+    api.report_section("Counts", lambda ctx: {})
+'''), bad_plugin=_plugin_module("bad", _BAD_PARTS["register that raises"]))
+    server._unload_plugins()
+    assert cli.main(["plugins", "--enable", "acme=acme_plugin:register"]) == 0
+    out = capsys.readouterr().out
+    assert "acme" in out and "loaded" in out and "tools: acme_count" in out
+    assert "report sections: Counts" in out
+    server._unload_plugins()
+    assert cli.main(["plugins", "--enable", "bad=bad_plugin:register,ghost"]) == 1
+    out = capsys.readouterr().out
+    assert "NOT LOADED" in out and "cannot start" in out and "ghost" in out
+    server._unload_plugins()
+    monkeypatch.setenv("GRAPHLORE_PLUGINS", "")
+    assert cli.main(["plugins"]) == 0
+    assert "No plugin installed" in capsys.readouterr().out
+
+
+def test_the_sample_plugin_works_end_to_end(project, load_plugins, monkeypatch):
+    """examples/plugin-markers: its tool, its report section and its edges."""
+    from pathlib import Path
+
+    (project / "httpx").mkdir()
+    (project / "httpx" / "_auth.py").write_text(
+        "\n" * 125 + "    # FIXME: <b>retry</b> the digest\n"
+        "    # graphlore: uses Request\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parent.parent
+                                    / "examples" / "plugin-markers"))
+    plugin_mod = load_plugins("markers=graphlore_markers:register")
+    assert plugin_mod.SKIPPED == {} and "markers_todo" in _tool_names()
+    out = json.loads(server.markers_todo(as_json=True)) if hasattr(server, "markers_todo") \
+        else None
+    assert out is None  # a plugin's tool is no attribute of the server module
+    tool = server.mcp._tool_manager.get_tool("markers_todo")
+    reply = tool.fn(as_json=True)
+    data = json.loads(reply.content[0].text)
+    assert data["total"] == 1 and data["markers"][0]["site"] == "httpx/_auth.py:126"
+    assert data["markers"][0]["in"] == "DigestAuth"
+    nodes, edges = server._nodes_edges(server._load_graph())
+    added = [e for e in server._resolved(nodes, edges).edges if e.get("resolved_by")]
+    assert [(e["source"], e["target"]) for e in added] == [("DigestAuth", "Request")]
+    (sec,) = plugin_mod.report_sections()
+    ctx = plugin_mod.ReportContext(nodes, edges, nodes, edges, "", 15)
+    part = plugin_mod.report_part("markers", sec.title, sec.fn(ctx), 15)
+    assert part["rows"] == [{"file": "httpx/_auth.py", "markers": "1", "kinds": "FIXME 1"}]
+    assert part["findings"][0]["severity"] == "low"
+
+
+def test_report_names_what_a_scip_index_said_and_not_the_plugins_edges():
+    """`health.compiler_index` is the index's own counts (`precision`), which the
+    report prints; a plugin's edges beside them are not an index."""
+    from graphlore import audit_report
+
+    class Tool:
+        notes: list = []
+
+        def __call__(self, name, scoped=True, **kw):
+            if name == "graphlore_validate":
+                return {"healthy": True, "resolved_edges": {
+                    "precision": {"tools": ["scip-python"], "confirmed": 7, "added": 2,
+                                  "contradicted": 1},
+                    "plugin_edges": {"x": {"added": 3, "dropped": 0}}}}
+            return None
+    health = audit_report._health(Tool())
+    assert health["compiler_index"] == {"tools": ["scip-python"], "confirmed": 7,
+                                        "added": 2, "contradicted": 1}
+
+    class NoIndex(Tool):
+        def __call__(self, name, scoped=True, **kw):
+            return ({"healthy": True, "resolved_edges": {"plugin_edges": {}}}
+                    if name == "graphlore_validate" else None)
+    assert audit_report._health(NoIndex())["compiler_index"] == {}
