@@ -152,6 +152,7 @@ from .apis import (  # noqa: F401  (re-exported for the tools + tests)
     _stdlib_package,
 )
 from .graph import (  # noqa: F401  (re-exported for the tools + tests)
+    _ACCESS_KEYS,
     _CALL_RELATIONS,
     _CHARS_PER_TOKEN,
     _CONTAINMENT_RELATIONS,
@@ -4894,6 +4895,13 @@ _IMPACT_CODE_RELATIONS = frozenset({
     # constant, a static property
     "dispatches_to", "references_constant", "uses_static_prop",
 }) | _HTTP_RELATIONS
+_DATAFLOW_NOTE = (
+    "Data flow by field and variable: a writer, what it writes, the code that reads it, "
+    "what that code writes, and on. Two objects of one type share a field's node, and a "
+    "value passed on through parameters, return values or locals is not followed: a "
+    "reader may hand it to its callers (graphlore_impact on the reader). An empty answer "
+    "means no read or write was indexed."
+)
 IMPACT_RELATION_PRESETS: dict[str, frozenset[str] | None] = {
     "all": None,  # no filter — walk every edge type
     "code": _IMPACT_CODE_RELATIONS,
@@ -4905,6 +4913,9 @@ IMPACT_RELATION_PRESETS: dict[str, frozenset[str] | None] = {
                         "embeds", "uses"}),
     # a definition reading or writing a variable, field, constant or resource
     "state": _STATE_RELATIONS | {"written_by"} | _COUPLING_RELATIONS,
+    # where a written value goes: writer -> what it writes -> its readers ->
+    # what they write -> ... (no other writers, callers or containment)
+    "dataflow": frozenset({"reads", "written_by"}),
     # a handler, the routes it serves and the clients that request them
     "http": _HTTP_RELATIONS,
 }
@@ -4978,7 +4989,8 @@ def graphlore_impact(
         hops: How many dependency hops to walk out.
         budget_tokens: Approximate cap on the reply; rows past it are counted.
         relations: Edges that may be walked: presets "code" / "calls" /
-            "imports" / "types" / "state" / "http", or relation names
+            "imports" / "types" / "state" / "http" / "dataflow" (writer ->
+            what it writes -> its readers -> on), or relation names
             ("calls,inherits"); a class's members stay reachable. Empty walks
             all but the imports of the file or class that holds the node
             (counted in ``holder_importers_skipped``); "all" walks those too.
@@ -4999,7 +5011,10 @@ def graphlore_impact(
     if isinstance(nav, str):
         return nav
     view, resolved = nav
-    edges = _with_written_by(view.edges) if shared_state else view.edges
+    rel_filter = _impact_relations(relations)
+    # (the dataflow preset, named alone or in a list, walks writer -> state)
+    dataflow = "dataflow" in {p.strip() for p in relations.lower().replace(" ", ",").split(",")}
+    edges = _with_written_by(view.edges) if shared_state or dataflow else view.edges
     direction = direction.strip().lower()
     if direction not in ("dependents", "dependencies", "both"):
         return _err(
@@ -5007,7 +5022,6 @@ def graphlore_impact(
             "'dependencies' (what this node references), or 'both'.",
             as_json,
         )
-    rel_filter = _impact_relations(relations)
     labels = _display_labels(nodes)
     byid = {_node_id(n): n for n in nodes}
     sid = _node_id(start)
@@ -5166,6 +5180,14 @@ def graphlore_impact(
             item["confidence"] = str(e["confidence"]).upper()
         if e.get("resolved_by"):
             item["resolved_by"] = e["resolved_by"]
+        if rel in _STATE_RELATIONS or rel == "written_by":
+            # how the state is touched there, and on what thread / lock
+            access = e.get("access") or (e.get("context") if rel in _STATE_RELATIONS else "")
+            if access:
+                item["access"] = str(access)
+            for k in _ACCESS_KEYS:
+                if e.get(k):
+                    item[k] = e[k]
         sf, sl = str(e.get("source_file") or ""), str(e.get("source_location") or "")
         if sf and sl:
             # Where the graph recorded the reference itself.
@@ -5216,6 +5238,8 @@ def graphlore_impact(
     }
     if matched:
         payload["matched"] = matched
+    if dataflow:
+        payload["dataflow_note"] = _DATAFLOW_NOTE
     if chokepoints is not None:
         payload["chokepoints"] = [
             {"node": labels.get(nid, nid), "shields": n} for nid, n in chokepoints[:_CHOKEPOINTS]]
@@ -5275,13 +5299,13 @@ def graphlore_impact(
                else "")
         )
     verb = {
-        "dependents": "depend on",
-        "dependencies": "are used by",
+        "dependents": "take data from" if dataflow else "depend on",
+        "dependencies": "give data to" if dataflow else "are used by",
         "both": "are connected to",
     }[direction]
     nothing = {
-        "dependents": "depends on",
-        "dependencies": "is used by",
+        "dependents": "takes data from" if dataflow else "depends on",
+        "dependencies": "gives data to" if dataflow else "is used by",
         "both": "is connected to",
     }[direction]
     rel_note = f", relations={relations.strip().lower()}" if rel_filter is not None else ""
@@ -5310,7 +5334,12 @@ def graphlore_impact(
             row += ")"
             if it.get("relation"):
                 inferred = it.get("confidence") in ("INFERRED", "AMBIGUOUS")
-                row += f"  [{it['relation']}{', inferred' if inferred else ''}]"
+                marks = ([it["access"]] if it.get("access")
+                         and it["access"] not in ("read", "property_read") else [])
+                marks += [str(it["concurrent"])] if it.get("concurrent") else []
+                marks += [k for k in ("locked", "unsafe", "fresh") if it.get(k)]
+                marks += ["inferred"] if inferred else []
+                row += f"  [{', '.join([it['relation'], *marks])}]"
             if it.get("site"):
                 # 'def:' marks the fallback so a definition can't be misread as a
                 # recorded reference site.
@@ -5318,6 +5347,8 @@ def graphlore_impact(
                 row += f"  {prefix}{it['site']}"
             rows.append(row)
         text = "\n".join([head] + rows)
+    if dataflow:
+        rationale_note += "\n" + _DATAFLOW_NOTE
     return _fmt(payload, as_json, _with_note(text + rationale_note, view))
 
 

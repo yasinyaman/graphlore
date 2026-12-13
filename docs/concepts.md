@@ -692,7 +692,15 @@ The tools use it in four places:
 - `graphlore_impact` leaves them out by default, so a blast radius stays a
   call and import graph, and counts what it passed by in
   `state_nodes_skipped`; `shared_state=True` follows them from a writer through
-  what it writes to its readers.
+  what it writes to its readers. `relations="dataflow"` walks only that: what
+  a definition writes, the code that reads it, what that code writes, and on
+  (`direction="dependencies"` the other way: where what it reads came from),
+  with no caller, other writer or containment in between. Each row says how
+  the state is touched (`access`) and, on a native graph, whether it happens
+  on another thread, under a lock, in unsafe code or through a fresh object.
+  It is a walk by field and variable: two objects of one type share a field's
+  node, and a value handed on through parameters or return values is not
+  followed.
 - `graphlore_surprises` lists, beside the edges, the state written in one file
   and read or written in another (`shared_state`), strongest first. Each row's
   `pairs` say, per writer and other definition touching the state, whether a

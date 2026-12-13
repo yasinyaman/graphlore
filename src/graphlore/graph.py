@@ -641,12 +641,17 @@ def _is_route_node(n: dict) -> bool:
 
 
 _SHARED_STATE_CACHE: dict[int, tuple[list[dict], list[dict]]] = {}
+# What the native engine says of a state access's site (schema 8): run on
+# another thread, under a lock, in unsafe code, through a fresh object.
+_ACCESS_KEYS = ("concurrent", "locked", "unsafe", "fresh")
 
 
 def _with_written_by(edges: list[dict]) -> list[dict]:
     """``edges`` plus, for each ``writes`` edge W → R, a ``written_by`` edge
     R → W, so a walk can go from a writer through what it writes to its
-    readers. Cached on the identity of ``edges``, like the adjacency."""
+    readers. It keeps the write's ``context`` as ``access`` and the engine's
+    concurrency keys (``concurrent``, ``locked``, ``unsafe``, ``fresh``).
+    Cached on the identity of ``edges``, like the adjacency."""
     cached = _SHARED_STATE_CACHE.get(id(edges))
     if cached is not None and cached[0] is edges:
         return cached[1]
@@ -654,7 +659,10 @@ def _with_written_by(edges: list[dict]) -> list[dict]:
     for e in edges:
         if _rel(e) == "writes":
             s, t = _edge_ends(e)
-            v = {k: e[k] for k in ("confidence", "source_file", "source_location") if k in e}
+            v = {k: e[k] for k in ("confidence", "source_file", "source_location",
+                                   *_ACCESS_KEYS) if k in e}
+            if e.get("context"):
+                v["access"] = e["context"]
             out.append({"source": t, "target": s, "relation": "written_by",
                         "context": "shared_state", **v})
     if len(_SHARED_STATE_CACHE) >= 4:

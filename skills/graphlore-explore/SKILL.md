@@ -256,6 +256,13 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   variables, files or tables it writes (`state_nodes_skipped` says when that
   matters), and `graphlore_node_details("<node>")` lists them under
   `shared_with`.
+- **"Where does a value written here end up?"** →
+  `graphlore_impact("<node>", relations="dataflow")`: the variables, fields,
+  files or tables it writes, the code that reads them, what that code writes,
+  and on, each row with its `access` (and `concurrent` / `locked` / `fresh` on
+  a native graph); `direction="dependencies"` gives where what it reads comes
+  from. By field, not by object, and not through parameters or return values:
+  a reader may pass the value to its callers (`graphlore_impact("<reader>")`).
 - **"Who calls this endpoint?"** → `graphlore_routes(pattern="/users")`
   gives each route's full path, handler and `callers` (the frontend or client
   code whose requests reach it), and `graphlore_impact("<handler>")` walks from

@@ -46,6 +46,20 @@ All notable changes to this project are documented here. The format is based on
   with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
   built before schema 8 is answered with `code: rebuild`.
 
+- **`graphlore_impact(relations="dataflow")`: where a written value goes.**
+  The walk follows only a definition's writes to the variables, fields,
+  files or tables it writes, the code that reads them, what that code
+  writes, and on (`direction="dependencies"`: where what it reads came from);
+  no caller, other writer or containment comes in between. On resty,
+  `WeightedRoundRobin.Feedback` gives 7 rows where `shared_state=True` gave
+  16. The reply's header says "take data from" / "give data to", and
+  `dataflow_note` says what the walk does not follow (objects of one type
+  share a field's node; values passed through parameters, return values and
+  locals). Every row of a `reads` / `writes` / `written_by` step, with any
+  `relations`, now carries `access` (the edge's context: `assign`,
+  `augmented`, `mutate`, `read`, …) and the engine's `concurrent`, `locked`,
+  `unsafe` and `fresh` when set.
+
 ### Changed
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the

@@ -5043,6 +5043,82 @@ def test_impact_relation_presets_parse():
     assert server._impact_relations("calls,defines") == frozenset(
         {"calls", "indirect_call", "dispatches_to", "spawns", "defines"}
     )
+    # where a written value goes: writer -> state -> readers, nothing else
+    assert server._impact_relations("dataflow") == frozenset({"reads", "written_by"})
+
+
+def test_impact_dataflow_follows_a_written_value_to_its_readers(tmp_path, monkeypatch):
+    """relations="dataflow": a writer, what it writes, who reads it, what they
+    write, who reads that; never another writer of the same state, a caller or
+    containment. Each row says how the state is touched and under what."""
+    def fn(i, line):
+        return {"id": i, "label": f"{i}()", "kind": "function", "language": "go",
+                "source_file": "a.go", "source_location": f"L{line}"}
+
+    def st(i):
+        return {"id": i, "label": i, "kind": "variable", "language": "go",
+                "source_file": "a.go", "source_location": "L1"}
+
+    def e(s, t, rel, ctx, **extra):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "a.go",
+                "source_location": "L9", **extra}
+
+    _write_graph(tmp_path, {
+        "graph": {"engine": "graphlore", "schema_version": 8},
+        "nodes": [fn("w", 10), fn("w2", 20), fn("r1", 30), fn("r2", 40), fn("c", 50),
+                  st("s"), st("s2"), {"id": "f", "label": "a.go", "source_file": "a.go",
+                                      "source_location": "L1"}],
+        "edges": [
+            e("w", "s", "writes", "augmented", locked=True),
+            e("w2", "s", "writes", "assign"),
+            e("r1", "s", "reads", "read", concurrent="goroutine"),
+            e("r1", "s2", "writes", "assign"),
+            e("r2", "s2", "reads", "read"),
+            e("c", "w", "calls", "call"),
+            e("f", "w", "contains", ""),
+        ],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    down = json.loads(server.graphlore_impact("w", relations="dataflow", as_json=True))
+    rows = {r["node"]: r for r in down["impacted"]}
+    assert [(r["node"], r["distance"]) for r in down["impacted"]] == [
+        ("s", 1), ("r1()", 2), ("s2", 3)]
+    assert rows["s"]["relation"] == "written_by" and rows["s"]["access"] == "augmented"
+    assert rows["s"]["locked"] is True
+    assert rows["r1()"]["concurrent"] == "goroutine"
+    assert "dataflow_note" in down
+    # one hop more reaches the reader of what r1 writes
+    deeper = json.loads(server.graphlore_impact("w", relations="dataflow", hops=4,
+                                                as_json=True))
+    assert "r2()" in {r["node"] for r in deeper["impacted"]}
+    # never the other writer, the caller or the file
+    assert not {"w2()", "c()", "a.go"} & {r["node"] for r in deeper["impacted"]}
+
+    up = json.loads(server.graphlore_impact(
+        "r2", relations="dataflow", direction="dependencies", hops=4, as_json=True))
+    assert {r["node"] for r in up["impacted"]} == {"s2", "r1()", "s", "w()", "w2()"}
+
+    # from the state itself: its readers, then on
+    from_state = json.loads(server.graphlore_impact("s", relations="dataflow", as_json=True))
+    assert [r["node"] for r in from_state["impacted"]][:1] == ["r1()"]
+
+    text = server.graphlore_impact("w", relations="dataflow")
+    assert "take data from w()" in text
+    assert "[written_by, augmented, locked]" in text
+    assert "[reads, goroutine]" in text
+    assert "not followed" in text
+    assert "give data to r2()" in server.graphlore_impact(
+        "r2", relations="dataflow", direction="dependencies")
+    # nothing written: said so, with the note
+    empty = server.graphlore_impact("r2", relations="dataflow")
+    assert "Nothing takes data from r2()" in empty and "not followed" in empty
+    assert json.loads(server.graphlore_impact("r2", relations="dataflow", as_json=True))[
+        "impacted"] == []
+    # the plain walk is as it was: no note, the caller listed
+    plain = json.loads(server.graphlore_impact("w", as_json=True))
+    assert "dataflow_note" not in plain and "c()" in {r["node"] for r in plain["impacted"]}
 
 
 def test_impact_leaves_rationale_nodes_out(tmp_path, monkeypatch):

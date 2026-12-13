@@ -103,6 +103,7 @@ question and explores from there.
 | You ask | The tool behind the answer |
 |---|---|
 | "What breaks if I change `X`?" | `graphlore_impact` |
+| "Where does the value `X` writes end up?" | `graphlore_impact(relations="dataflow")` |
 | "Where are failed requests retried?" | `graphlore_locate` |
 | "How does a click on Pay reach the database?" | `graphlore_path` |
 | "Which endpoints does nothing in this repository call?" | `graphlore_routes` |

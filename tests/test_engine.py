@@ -1289,5 +1289,9 @@ def test_native_concurrency_reaches_the_race_candidates(tmp_path, monkeypatch):
     assert sites[("worker()", "writes")]["via"]["by"] == "run()"
     assert sites[("run()", "writes")]["locked"] is True
     assert got["left_out"] == {"all_locked": 1}
+    # where what worker() writes goes, on the real build
+    flow = json.loads(server.graphlore_impact("worker", relations="dataflow", as_json=True))
+    hits_row = next(r for r in flow["impacted"] if r["node"] == "hits")
+    assert hits_row["relation"] == "written_by" and hits_row["access"] == "augmented"
     # the spawn is no dependency of its own: the call beside it is
     assert "spawns" in server._NON_DEPENDENCY_RELATIONS
