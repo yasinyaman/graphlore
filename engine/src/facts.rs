@@ -350,6 +350,10 @@ pub struct DefRare {
     /// itself (Swift `func write(_ c: …) { lock.around { c(&value) } }`,
     /// Ruby `@m.synchronize { yield }`): a closure handed to it runs locked.
     pub locks_closure: bool,
+    /// A callable whose every return gives back an object made in it and
+    /// handed nowhere else (`fun newBuilder() = Builder(this)`, `return b`
+    /// of a fresh local): a call of one makes a new object.
+    pub returns_new: bool,
 }
 
 static NO_DEF_RARE: DefRare = DefRare {
@@ -371,6 +375,7 @@ static NO_DEF_RARE: DefRare = DefRare {
     guarded_by: None,
     indirect: false,
     locks_closure: false,
+    returns_new: false,
     self_params: Vec::new(),
     lambda_receiver: None,
     object: None,
@@ -458,6 +463,7 @@ impl From<DefWire> for Def {
             guarded_by: w.guarded_by,
             indirect: w.indirect,
             locks_closure: w.locks_closure,
+            returns_new: w.returns_new,
             self_params: w.self_params,
             lambda_receiver: w.lambda_receiver,
             object: w.object,
@@ -533,7 +539,7 @@ impl Serialize for Def {
     fn serialize<Z: serde::Serializer>(&self, s: Z) -> Result<Z::Ok, Z::Error> {
         use serde::ser::SerializeStruct;
         let rare = self.rare();
-        let mut m = s.serialize_struct("Def", 80)?;
+        let mut m = s.serialize_struct("Def", 81)?;
         m.serialize_field("name", &self.name)?;
         m.serialize_field("qualname", &self.qualname)?;
         m.serialize_field("kind", &self.kind)?;
@@ -614,6 +620,7 @@ impl Serialize for Def {
         m.serialize_field("guarded_by", &rare.guarded_by)?;
         m.serialize_field("indirect", &rare.indirect)?;
         m.serialize_field("locks_closure", &rare.locks_closure)?;
+        m.serialize_field("returns_new", &rare.returns_new)?;
         m.end()
     }
 }
@@ -942,6 +949,9 @@ struct DefWire {
     /// See `Def::rare().locks_closure`.
     #[serde(default)]
     locks_closure: bool,
+    /// See `Def::rare().returns_new`.
+    #[serde(default)]
+    returns_new: bool,
 }
 
 /// A document heading (Markdown, reStructuredText).

@@ -10061,6 +10061,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                                 || d.kind == crate::facts::DefKind::TypeAlias)
                                     })
                                 });
+                            // (Kotlin: a name written alone is a value, never
+                            // a function, which is `::f`)
+                            let kotlin = crate::parse::current() == Some(crate::lang::Lang::Kotlin);
                             push(
                                 &mut refs,
                                 a,
@@ -10072,7 +10075,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     RefKind::Indirect
                                 },
                                 vec![text(a, src)],
-                                "argument",
+                                if kotlin { "value" } else { "argument" },
                                 None,
                             );
                         }
@@ -10110,7 +10113,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             // (Python `f(b=2)`: `b` names a parameter, no value)
                             let keyword = (a.kind_str() == "keyword_argument")
                                 .then(|| a.by_field("name").map(|x| x.id()))
-                                .flatten();
+                                .flatten()
+                                // (Kotlin `HttpUrl(scheme = s)`: the same)
+                                .or_else(|| {
+                                    (a.kind_str() == "value_argument"
+                                        && ctx_kids.get(1).is_some_and(|c| c.kind_str() == "="))
+                                    .then(|| ctx_kids.first().map(|x| x.id()))
+                                    .flatten()
+                                });
                             st.extend(ctx_kids.into_iter().filter(|c| {
                                 !matches!(c.kind_str(), "lambda" | "arrow_function")
                                     && Some(c.id()) != keyword
@@ -11027,6 +11037,17 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                 .max_by_key(|d| d.start_byte)
             {
                 d.rare_mut().locks_closure = true;
+            }
+        }
+        // (a callable that gives back only new objects)
+        for from in conc.returns_new() {
+            if let Some(d) = facts
+                .defs
+                .iter_mut()
+                .filter(|d| d.kind.is_callable() && d.start_byte <= from && from < d.end_byte)
+                .max_by_key(|d| d.start_byte)
+            {
+                d.rare_mut().returns_new = true;
             }
         }
         facts.closure_args = conc.closure_args;
@@ -16605,6 +16626,7 @@ fn add_extras(
             rare: DefRare {
                 indirect: *state && written_indirect(*node),
                 locks_closure: false,
+                returns_new: false,
                 owner_targs: Vec::new(),
                 owner,
                 object: None,

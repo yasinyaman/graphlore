@@ -45,7 +45,8 @@ pub const CACHE_DIR: &str = "cache";
 /// pointer or reference; 50 reads the concurrency ranges in every language;
 /// 51 fresh locals in every language (0.5.87).
 /// 52 closures a callee runs under its own lock (0.5.87).
-pub const FORMAT: u32 = 52;
+/// 53 the callables that give back only new objects (0.5.87).
+pub const FORMAT: u32 = 53;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.

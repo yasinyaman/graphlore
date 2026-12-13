@@ -762,6 +762,52 @@ def _caller_locked(byid: dict[str, dict], edges: list[dict]) -> set[str]:
     return held
 
 
+def _owners(edges: list[dict]) -> dict[str, str]:
+    """Each definition's container (its class, its file), by containment."""
+    owner: dict[str, str] = {}
+    for e in edges:
+        if _rel(e) in _CONTAINMENT_RELATIONS:
+            s, t = _edge_ends(e)
+            owner.setdefault(t, s)
+    return owner
+
+
+def _confined(byid: dict[str, dict], edges: list[dict]) -> dict[str, str]:
+    """The methods only ever called on an object no other thread sees yet,
+    each with the class it is a member of: called at least once from
+    production code, and every such call on an object made just before it
+    (`receiver: "new"`, the engine's key: `Builder().parse(s)`, a chain on one,
+    a fresh local, what a factory makes) or on the caller's own object
+    (`receiver: "self"`) from a method that is itself confined. One that
+    serves a route, is handed on as a function value or is dispatched to
+    never is. A caller outside the project is not seen, nor a method that
+    hands its own object on (`registry.add(this)`)."""
+    owner = _owners(edges)
+    callers: dict[str, list[tuple[str, str]]] = {}
+    free: set[str] = set()
+    for e in edges:
+        rel = _rel(e)
+        s, t = _edge_ends(e)
+        if rel in _LOCKED_CALL_RELATIONS:
+            n = byid.get(s)
+            if n is not None and not _in_test_code(n):
+                callers.setdefault(t, []).append((s, str(e.get("receiver", ""))))
+        elif rel in _CALL_RELATIONS or rel in _DISPATCH_RELATIONS or rel == "handles":
+            free.add(t)
+    confined: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for t, cs in callers.items():
+            if t in confined or t in free or t not in owner:
+                continue
+            others = [(s, r) for s, r in cs if s != t]
+            if others and all(r == "new" or (r == "self" and s in confined) for s, r in others):
+                confined.add(t)
+                changed = True
+    return {m: owner[m] for m in confined}
+
+
 def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], dict[str, int]]:
     """State that code on another thread touches, written somewhere, and not
     always under a lock: candidates to read for a data race, strongest first.
@@ -779,7 +825,9 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
     unsafe code (the borrow checker rules out the rest). JavaScript /
     TypeScript and PHP state never is: their threads share no memory. A write through a
     local holding an object made in its function and handed nowhere yet
-    (`fresh`) touches nothing shared and is not counted. A field touched by
+    (`fresh`) touches nothing shared and is not counted, nor is a field's
+    access by a method of its class only ever called on such an object
+    (`_confined`: builders). A field touched by
     one definition alone counts only when that definition runs beside
     itself (a spawned closure's site, a request handler). A site in a
     definition every caller of which holds a lock (`_caller_locked`) holds
@@ -789,6 +837,8 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
     byid = {_node_id(n): n for n in nodes}
     conc = _concurrent_defs(byid, edges)
     held = _caller_locked(byid, edges)
+    confined = _confined(byid, edges)
+    owner = _owners(edges)
 
     def locked(u: tuple[str, str, dict]) -> bool:
         # (a lock a caller holds does not hold in a closure spawned here)
@@ -834,11 +884,17 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
             return any(u[1] == "writes" for u in us) and any(on(u) for u in us)
 
         # a write through a local that holds an object made there and handed
-        # nowhere yet (`fresh`) touches what no other thread sees
-        uses = [u for u in every if not (u[1] == "writes" and u[2].get("fresh"))]
+        # nowhere yet (`fresh`) touches what no other thread sees, and so does
+        # a method only ever called on such an object (`_confined`), on its
+        # own class's field
+        shared = [u for u in every if not (u[1] == "writes" and u[2].get("fresh"))]
+        home = owner.get(sid)
+        uses = [u for u in shared if home is None or confined.get(u[0]) != home]
         if not counts(uses):
             if counts(uses, cooperative):
                 skip("cooperative")
+            elif counts(shared):
+                skip("confined")
             elif counts(every):
                 skip("fresh_writes")
             continue

@@ -17438,6 +17438,68 @@ struct FileRun {
 }
 
 /// Resolve file `f`'s references with `p` (or take them from the last build).
+/// The object the method `t` is called on at the call `ri`, as flags of
+/// its `calls` edge: `RECEIVER_NEW` when it was made just before (`Builder()
+/// .parse(…)`, a chain on one, a fresh local, what a function that makes new
+/// objects gives back), `RECEIVER_SELF` when it is the caller's own (`host(s)`,
+/// `this.host(s)` in a method of the same class), 0 when it may be anything.
+fn receiver(
+    p: &Project,
+    f: usize,
+    facts: &FileFacts,
+    calls_at: &HashMap<(usize, usize), (usize, DefRef)>,
+    ri: usize,
+    t: DefRef,
+) -> u8 {
+    use crate::concurrency::{RECEIVER_NEW, RECEIVER_SELF};
+    let r = &facts.refs[ri];
+    let Some(class) = p.def(t).parent.map(|c| (t.0, c)) else { return 0 };
+    if !p.def(class).kind.is_class_like() {
+        return 0;
+    }
+    match r.path.as_slice() {
+        // the caller's own object: a method of the same class calls it
+        [_] | [_, _] if r.path.len() == 1 || matches!(r.path[0].as_str(), "self" | "this") => {
+            let defs = facts.defs.as_slice();
+            let mut cur = r.from_def;
+            while let Some(x) = cur {
+                if defs[x].kind.is_class_like() {
+                    return if (f, x) == class { RECEIVER_SELF } else { 0 };
+                }
+                cur = defs[x].parent;
+            }
+            0
+        }
+        // a local holding a new object
+        [_, _] => {
+            if crate::concurrency::flags_at(&facts.sync_ranges, r.byte) & crate::concurrency::FRESH
+                != 0
+            {
+                RECEIVER_NEW
+            } else {
+                0
+            }
+        }
+        // what the call before it in the chain gives back
+        path => {
+            let Some(k) = path.iter().rposition(|s| s == "()") else { return 0 };
+            let Some(&(pi, made)) = calls_at.get(&(r.byte, k)) else { return 0 };
+            if facts.refs[pi].path[..] != path[..k] {
+                return 0;
+            }
+            let m = p.def(made);
+            if m.kind.is_class_like() || m.kind == DefKind::Constructor || m.rare().returns_new {
+                RECEIVER_NEW
+            } else if m.kind.is_callable() && m.parent.map(|c| (made.0, c)) == Some(class) {
+                // (a method of the same class, chained: `Builder().scheme(s).host(h)`)
+                receiver(p, f, facts, calls_at, pi, made)
+            } else {
+                0
+            }
+        }
+    }
+}
+
 fn resolve_file(
     p: &Project,
     files: &[FileFacts],
@@ -17484,6 +17546,11 @@ fn resolve_file(
     // call edge's byte, which they may hold (`concurrency::held_at`)
     let mut held: Vec<(usize, usize)> = Vec::new();
     let mut sites: Vec<(usize, usize)> = Vec::new();
+    // what each call at a byte resolved to, by the length of its path (the
+    // receiver of a chain's next call), and the method calls whose receiver
+    // `receiver` reads once every call is resolved
+    let mut calls_at: HashMap<(usize, usize), (usize, DefRef)> = HashMap::new();
+    let mut methods: Vec<(usize, usize, DefRef)> = Vec::new();
     for (ri, r) in facts.refs.iter().enumerate() {
         let src = p.source_of(f, r);
         // a data model's table, read or written through the ORM
@@ -18730,6 +18797,12 @@ fn resolve_file(
                             {
                                 continue;
                             }
+                            // (Kotlin `append(host)` beside `fun host(h)`:
+                            // a name written alone is the property; a
+                            // function value is `::host`)
+                            if r.context == "value" {
+                                continue;
+                            }
                             // Ruby has no bare function values: a method
                             // named as an argument is called there
                             if p.family[f] == Some(Family::Ruby) {
@@ -18875,35 +18948,6 @@ fn resolve_file(
                 sync: 0,
             });
         }
-        // the other overloads that fit the call as well as this one
-        if relation == "calls" {
-            for other in &tied {
-                let Some(id) = p.node_id(*other) else { continue };
-                if id != target {
-                    out.edges.push(EdgeOut {
-                        source: p.shared(&src),
-                        target: p.shared(id),
-                        relation,
-                        confidence: Confidence::Inferred,
-                        file: f,
-                        line: r.line,
-                        context: r.context,
-                        runs: None,
-                        sync: 0,
-                    });
-                }
-            }
-        }
-        // Kotlin `constructor() : super("abc")`: a secondary constructor
-        // picked is what the delegation calls, not the class
-        if kotlin
-            && r.kind == RefKind::New
-            && r.context == "constructor"
-            && matches!(r.path.as_slice(), [h] if h == "super" || h == "self")
-            && picked.is_some()
-        {
-            continue;
-        }
         // where a state's site runs: on another thread, under a lock, in
         // unsafe code (`concurrency`)
         let sync =
@@ -18921,10 +18965,41 @@ fn resolve_file(
             } else {
                 0
             };
-        if matches!(relation, "reads" | "writes" | "calls")
-            && !crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte)
+        // the other overloads that fit the call as well as this one (run
+        // where it runs, on what it is called on)
+        if relation == "calls" {
+            for other in &tied {
+                let Some(id) = p.node_id(*other) else { continue };
+                if id != target {
+                    if !crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte) {
+                        sites.push((out.edges.len(), r.byte));
+                    }
+                    if p.def(*other).kind.is_callable() {
+                        methods.push((out.edges.len(), ri, *other));
+                    }
+                    out.edges.push(EdgeOut {
+                        source: p.shared(&src),
+                        target: p.shared(id),
+                        relation,
+                        confidence: Confidence::Inferred,
+                        file: f,
+                        line: r.line,
+                        context: r.context,
+                        runs: None,
+                        sync,
+                    });
+                }
+            }
+        }
+        // Kotlin `constructor() : super("abc")`: a secondary constructor
+        // picked is what the delegation calls, not the class
+        if kotlin
+            && r.kind == RefKind::New
+            && r.context == "constructor"
+            && matches!(r.path.as_slice(), [h] if h == "super" || h == "self")
+            && picked.is_some()
         {
-            sites.push((out.edges.len(), r.byte));
+            continue;
         }
         // a closure handed to a callee that runs it under its own lock
         if relation == "calls" && called.is_some_and(|t| p.def(t).rare().locks_closure) {
@@ -18959,6 +19034,18 @@ fn resolve_file(
                 });
             }
         }
+        // (the edge's own index, past a `spawns` edge pushed beside it)
+        if matches!(relation, "reads" | "writes" | "calls")
+            && !crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte)
+        {
+            sites.push((out.edges.len(), r.byte));
+        }
+        if let Some(t) = called {
+            calls_at.insert((r.byte, r.path.len()), (ri, t));
+            if relation == "calls" && p.def(t).kind.is_callable() {
+                methods.push((out.edges.len(), ri, t));
+            }
+        }
         out.edges.push(EdgeOut {
             source: p.shared(&src),
             target: p.shared(&target),
@@ -18981,6 +19068,11 @@ fn resolve_file(
             runs: None,
             sync,
         });
+    }
+    // the object a method is called on: one made just before, or the
+    // caller's own (`concurrency::RECEIVER_NEW`, `RECEIVER_SELF`)
+    for (i, ri, t) in methods {
+        out.edges[i].sync |= receiver(p, f, facts, &calls_at, ri, t);
     }
     if !held.is_empty() {
         for (i, byte) in sites {

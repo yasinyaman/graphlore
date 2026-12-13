@@ -1160,11 +1160,11 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 6, the 
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
 | `o.St.N = 1` with `St Inner` writes St; with `Ptr *Inner` it does not write Ptr | `member-of-a-value-field-writes-the-field` | – | yes |
 
-### java (259 of 259)
+### java (260 of 260)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
-Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the language's own tools 14, a sweep of them 180. With the place it was read in the language's own tools: 211.
+Found by: the specification 42, a compiler 20, comparison 0, the grammar 4, the language's own tools 14, a sweep of them 180. With the place it was read in the language's own tools: 212.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1196,6 +1196,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a static field's declared type gives its members | `static-field` | all | yes |
 | a call in a lambda's body is the enclosing method's | `lambda-body` | all | yes |
 | `this::m` and `C::m` are uses of m | `method-reference` | all | yes |
+| a name written alone as an argument is a variable, never a method (a method value is `this::m`) | `name-argument-is-a-variable` | – | yes |
 | overloads of one arity are told apart by the argument's type | `overload-by-type` | all | yes |
 | `super(…)` / `this(…)` in a constructor call the constructor of the base, or another of the class | `explicit-constructor-call` | all | yes |
 | an import of `p.C` names the class of package p, whatever module-info.java declares a module `p` | `module-info` | 9+ | yes |
@@ -1428,11 +1429,11 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (369 of 369)
+### kotlin (370 of 370)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
-Found by: the specification 31, a compiler 11, comparison 0, the grammar 1, the language's own tools 13, a sweep of them 313. With the place it was read in the language's own tools: 329.
+Found by: the specification 32, a compiler 11, comparison 0, the grammar 1, the language's own tools 13, a sweep of them 313. With the place it was read in the language's own tools: 330.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1465,6 +1466,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 1, the 
 | a method an interface defines is inherited | `interface-default` | all | yes |
 | a call through an interface type is the interface's member | `interface-typed` | all | yes |
 | `::f` is a use of f | `function-reference` | all | yes |
+| a name written alone as an argument is a property or a variable, never a function (a function value is `::f`) | `name-argument-is-a-property` | – | yes |
 | a nested class is named through the class around it | `nested-class` | all | yes |
 | an enum entry has the enum's members | `enum-entry` | all | yes |
 | a call names the function beside a parameter of its name that cannot be called | `function-beside-parameter` | all | yes |
@@ -3911,4 +3913,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3202 of 3611 rules hold
+3204 of 3613 rules hold

@@ -14834,6 +14834,12 @@ def _race_graph(schema=8):
         fn("add", "add()", "go", "a.go"), fn("grow", "grow()", "go", "a.go"),
         fn("deeper", "deeper()", "go", "a.go"), fn("shrink", "shrink()", "go", "a.go"),
         fn("drain", "drain()", "go", "a.go"),
+        {"id": "Bld", "label": "Bld", "kind": "class", "language": "kotlin",
+         "source_file": "B.kt", "source_location": "L1"},
+        state("bhost", "bhost", "kotlin", "B.kt", kind="property"),
+        state("bport", "bport", "kotlin", "B.kt", kind="property"),
+        fn("bparse", ".parse()", "kotlin", "B.kt"), fn("bset", ".host()", "kotlin", "B.kt"),
+        fn("bpeek", ".peek()", "kotlin", "B.kt"),
         {"id": "route_get", "label": "GET /x", "type": "route", "source_file": "b.go",
          "source_location": "L2"},
     ]
@@ -14877,6 +14883,19 @@ def _race_graph(schema=8):
         # beside a locked call, and the callee holds the lock
         e("run", "drain", "spawns", "goroutine"), e("run", "drain", "calls", "call", locked=True),
         e("drain", "queue", "writes", "augmented"),
+        # a builder's methods, called only on a builder made just before
+        # (`Bld().parse(s)`) or on their own object from one that is: their
+        # writes touch what no other thread sees. `peek()` is called on a
+        # shared one too.
+        e("Bld", "bhost", "contains"), e("Bld", "bport", "contains"),
+        e("Bld", "bparse", "method"), e("Bld", "bset", "method"), e("Bld", "bpeek", "method"),
+        e("worker", "bparse", "calls", "call", receiver="new"),
+        e("bparse", "bset", "calls", "call", receiver="self"),
+        e("bset", "bhost", "writes"), e("bparse", "bhost", "reads", "read"),
+        e("bparse", "bport", "reads", "read"),
+        e("worker", "bpeek", "calls", "call", receiver="new"),
+        e("other", "bpeek", "calls", "call"), e("bpeek", "bport", "writes"),
+        e("other", "bport", "reads", "read"),
     ]
     return {"graph": {"engine": "graphlore", "schema_version": schema},
             "nodes": nodes, "edges": edges}
@@ -14887,7 +14906,9 @@ def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     got = json.loads(server.graphlore_race_candidates(as_json=True))
     by = {c["state"]: c for c in got["candidates"]}
-    assert set(by) == {"hits", "cache", "count", "size"}
+    assert set(by) == {"hits", "cache", "count", "size", "bport"}
+    # a confined method's own read is left out; the shared caller's is not
+    assert {x["node"] for x in by["bport"]["sites"]} == {".peek()", "other()"}
     hits = by["hits"]
     assert hits["strength"] == "strong" and hits["concurrent_sites"] == 1
     helper = next(s for s in hits["sites"] if s["node"] == "helper()")
@@ -14899,14 +14920,15 @@ def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
     assert by["cache"]["sites"][0]["concurrent"] == "request"
     # a lock is synchronization, not data; a write from test code does not count
     assert "in_test" not in by
-    assert got["left_out"] == {"all_locked": 1, "caller_locked": 3, "cooperative": 1,
+    assert got["left_out"] == {"all_locked": 1, "caller_locked": 3, "confined": 1,
+                               "cooperative": 1,
                                "fresh_writes": 1, "guarded_by": 1, "one_toucher": 1,
                                "rust_safe": 1, "shared_nothing": 1, "sync:mutex": 1,
                                "volatile_stores": 1}
-    assert got["total"] == 4 and got["truncated"] is False
+    assert got["total"] == 5 and got["truncated"] is False
     assert not by["size"]["sites"][0]["locked"]
     text = server.graphlore_race_candidates()
-    assert "4 data-race candidate(s)" in text and "goroutine via worker()" in text
+    assert "5 data-race candidate(s)" in text and "goroutine via worker()" in text
     assert "not races found" in text
 
 

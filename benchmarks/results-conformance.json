@@ -1,6 +1,6 @@
 {
- "passed": 3202,
- "total": 3611,
+ "passed": 3204,
+ "total": 3613,
  "cases": [
   {
    "id": "python/module-function",
@@ -1557,6 +1557,12 @@
    "unwanted": []
   },
   {
+   "id": "java/name-argument-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "java/overload-by-type",
    "ok": true,
    "missing": [],
@@ -1720,6 +1726,12 @@
   },
   {
    "id": "kotlin/function-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/name-argument-is-a-property",
    "ok": true,
    "missing": [],
    "unwanted": []

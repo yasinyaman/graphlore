@@ -1150,6 +1150,11 @@ case("java", "lambda-body", "a call in a lambda's body is the enclosing method's
 case("java", "method-reference", "`this::m` and `C::m` are uses of m",
      JAVA, java("    int helper(int x) {\n        return x;\n    }\n\n    void run(List<Integer> xs) {\n        xs.forEach(this::helper);\n    }\n"),
      [("A.run", "indirect_call", "A.helper")])
+case("java", "name-argument-is-a-variable", "a name written alone as an argument is a variable, never a method (a method value is `this::m`)",
+     JAVA, java("    String host;\n\n    A host(String h) {\n        this.host = h;\n        return this;\n    }\n\n"
+                "    void show(StringBuilder b) {\n        b.append(host);\n    }\n"),
+     [("A.show", "reads", "A.host")], [("A.show", "indirect_call", "A.host")],
+     source="JLS 6.5.6 'Meaning of Expression Names'")
 case("java", "overload-by-type", "overloads of one arity are told apart by the argument's type",
      JAVA, {"app/A.java": "package app;\n\npublic class A {\n    int send(String s) {\n        return 1;\n    }\n\n"
                           "    int send(int n) {\n        return 2;\n    }\n\n    int run() {\n        return send(\"x\");\n    }\n}\n"},
@@ -1254,6 +1259,12 @@ case("kotlin", "interface-typed", "a call through an interface type is the inter
 case("kotlin", "function-reference", "`::f` is a use of f",
      KT, {"src/app/A.kt": "package app\n\nfun handle(x: Int): Int = x\n\nfun run(xs: List<Int>): List<Int> = xs.map(::handle)\n"},
      [("run", "indirect_call", "handle")])
+case("kotlin", "name-argument-is-a-property", "a name written alone as an argument is a property or a variable, never a function (a function value is `::f`)",
+     KT, {"src/app/A.kt": "package app\n\nclass Builder {\n    var host: String? = null\n\n"
+                          "    fun host(h: String): Builder {\n        host = h\n        return this\n    }\n\n"
+                          "    fun show(): String = buildString { append(host) }\n}\n"},
+     [("Builder.show", "reads", "Builder.host")], [("Builder.show", "indirect_call", "Builder.host")],
+     source="Kotlin Language Specification, 'Expressions': simple names; 'Callable references'")
 case("kotlin", "nested-class", "a nested class is named through the class around it",
      KT, {"src/app/A.kt": "package app\n\nclass Outer {\n    class Inner {\n        fun find(): Int = 1\n    }\n}\n\nfun run(): Int = Outer.Inner().find()\n"},
      [("run", "calls", "Outer.Inner.find")])

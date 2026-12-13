@@ -461,3 +461,36 @@ fn a_callee_that_stops_locking_its_closure_resolves_its_callers_again() {
     assert!(!held(&updated));
     fs::remove_dir_all(&root).unwrap();
 }
+
+#[test]
+fn a_factory_that_stops_making_new_objects_resolves_its_callers_again() {
+    // `returns_new` is a fact of the factory's file that a chained call's
+    // `receiver` reads: a factory that gives back a shared object changes it
+    let root = std::env::temp_dir().join(format!("graphlore-incr-recv-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let made = "class Builder {\n    var host: String? = null\n    fun host(h: String): Builder { host = h; return this }\n}\n\
+                val shared = Builder()\n\nfun make(): Builder = Builder()\n";
+    write_files(
+        &root,
+        &[("a/Builder.kt", made), ("a/Use.kt", "fun use() { make().host(\"e\") }\n")],
+    );
+    age(&root);
+    let (first, _) = build_graph(&opts(&root, false)).unwrap();
+    let new = |g: &Value| {
+        g["links"].as_array().unwrap().iter().any(|e| {
+            e["relation"] == "calls"
+                && e["source"].as_str().unwrap().ends_with("use")
+                && e.get("receiver") == Some(&Value::from("new"))
+        })
+    };
+    assert!(new(&first));
+    fs::write(
+        root.join("a/Builder.kt"),
+        made.replace("make(): Builder = Builder()", "make(): Builder = shared"),
+    )
+    .unwrap();
+    let (updated, _report, full) = update_and_full(&root);
+    assert_eq!(updated, full);
+    assert!(!new(&updated));
+    fs::remove_dir_all(&root).unwrap();
+}

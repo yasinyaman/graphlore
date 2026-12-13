@@ -733,6 +733,39 @@ fn a_local_held_by_a_closure_is_not_fresh() {
     );
     assert!(fresh(&g, "later()", "A"));
     assert!(!fresh(&g, "later()", "B"));
+
+    // Kotlin: a scope function (`let`, `apply`, `forEach`, …) runs its
+    // closure in place and holds nothing; a nested class's constructor
+    // (`Outer.Box()`) makes a new object
+    let g = build(
+        "fresh-closure-kt",
+        &[(
+            "A.kt",
+            "class Outer {
+    class Box {
+        var a = 0
+        var b = 0
+        var c = 0
+    }
+}
+
+             class Monitor {
+    var hook: () -> Unit = {}
+}
+
+             fun later(m: Monitor, n: Int?): Outer.Box {
+    val x = Outer.Box()
+    n?.let { x.a = it }
+    x.b = 1
+    m.hook = { x.c = 2 }
+    return x
+}
+",
+        )],
+    );
+    assert!(fresh(&g, "later()", "a"));
+    assert!(fresh(&g, "later()", "b"));
+    assert!(!fresh(&g, "later()", "c"));
 }
 
 #[track_caller]
@@ -833,6 +866,22 @@ fn a_closure_run_under_the_callees_lock() {
     assert!(locked(&g, "add()", "calls", "_bump()"));
     assert!(!locked(&g, "add()", "calls", "_other()"));
 
+    // a call in a spawned closure, inside a closure run under the lock: the
+    // `calls` edge holds it, the `spawns` edge beside it says nothing
+    let g = build(
+        "closure-locked-spawned",
+        &[(
+            "a.py",
+            "import threading\n\n\nclass Pool:\n    def __init__(self):\n        self._lock = threading.Lock()\n        self.n = 0\n\n\
+             \x20   def guarded(self, fn):\n        with self._lock:\n            return fn()\n\n\
+             \x20   def start(self):\n        threading.Thread(target=lambda: self.guarded(lambda: self._bump())).start()\n\n\
+             \x20   def _bump(self):\n        self.n += 1\n",
+        )],
+    );
+    assert!(spawns(&g, "start()", "_bump()").is_some());
+    assert!(locked(&g, "start()", "calls", "_bump()"));
+    assert!(edge(&g, "start()", "spawns", "_bump()").unwrap().get("locked").is_none());
+
     let g = build(
         "closure-locked-go",
         &[(
@@ -845,4 +894,167 @@ fn a_closure_run_under_the_callees_lock() {
     );
     assert!(locked(&g, "Add()", "writes", "n"));
     assert!(!locked(&g, "Other()", "writes", "m"));
+}
+
+/// The object a `calls` edge's method is called on (`new`, `self`), if the
+/// edge says.
+#[track_caller]
+fn receiver(g: &Value, source: &str, target: &str) -> Option<String> {
+    let e =
+        edge(g, source, "calls", target).unwrap_or_else(|| panic!("no {source} -calls-> {target}"));
+    e.get("receiver").and_then(Value::as_str).map(str::to_string)
+}
+
+#[test]
+fn a_call_on_a_new_object_or_on_its_own() {
+    let g = build(
+        "receiver-kt",
+        &[(
+            "b.kt",
+            r#"class Builder {
+    var scheme: String? = null
+    var host: String? = null
+    fun scheme(s: String) = apply { this.scheme = s }
+    fun host(h: String): Builder { host = h; return this }
+    fun parse(s: String): Builder { scheme(s); this.host(s); return this }
+    fun build(): Url = Url(host)
+}
+class Url(val host: String?) {
+    fun newBuilder(): Builder { val b = Builder(); b.host = host; return b }
+    fun cached(): Builder = shared
+    fun show() {}
+}
+val shared = Builder()
+fun made() { Builder().parse("x") }
+fun chained() { Builder().scheme("a").host("b") }
+fun local() { val b = Builder(); b.host("c") }
+fun param(b: Builder) { b.scheme("d") }
+fun built() { Builder().build().show() }
+fun factory(u: Url) { u.newBuilder().host("e") }
+fun notNew(u: Url) { u.cached().host("f") }
+"#,
+        )],
+    );
+    let new = Some("new".to_string());
+    let own = Some("self".to_string());
+    assert_eq!(receiver(&g, "made()", "parse()"), new);
+    assert_eq!(receiver(&g, "chained()", "scheme()"), new);
+    assert_eq!(receiver(&g, "chained()", "host()"), new);
+    assert_eq!(receiver(&g, "local()", "host()"), new);
+    assert_eq!(receiver(&g, "factory()", "host()"), new);
+    assert_eq!(receiver(&g, "parse()", "scheme()"), own);
+    assert_eq!(receiver(&g, "parse()", "host()"), own);
+    // (`build()` gives back a `Url` it makes)
+    assert_eq!(receiver(&g, "built()", "show()"), new);
+    // (a parameter, a shared object a method gives back)
+    assert_eq!(receiver(&g, "param()", "scheme()"), None);
+    assert_eq!(receiver(&g, "notNew()", "host()"), None);
+
+    // overloads the call fits alike: each is called on the same object
+    let g = build(
+        "receiver-kt-tied",
+        &[(
+            "b.kt",
+            r#"class Builder {
+    var url: String? = null
+    fun url(u: Int): Builder = apply { url = "i" }
+    fun url(u: Long): Builder = apply { url = "l" }
+    private fun pick(s: String) = when { s.isEmpty() -> 1 else -> 2L }
+    fun go(s: String): Builder = url(pick(s))
+}
+"#,
+        )],
+    );
+    let tied: Vec<&Value> = g["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| {
+            e["relation"] == "calls"
+                && label(&g, e["source"].as_str().unwrap()) == "go()"
+                && label(&g, e["target"].as_str().unwrap()) == "url()"
+        })
+        .collect();
+    assert_eq!(tied.len(), 2);
+    assert!(tied.iter().all(|e| e["receiver"] == "self"));
+
+    let g = build(
+        "receiver-java",
+        &[(
+            "B.java",
+            r#"class Builder {
+    String host;
+    Builder host(String h) { this.host = h; return this; }
+    Builder parse(String s) { host(s); return this; }
+    static Builder of() { return new Builder(); }
+}
+class Use {
+    void made() { new Builder().parse("x"); }
+    void local() { Builder b = new Builder(); b.host("c"); }
+    void param(Builder b) { b.host("d"); }
+    void factory() { Builder.of().host("e"); }
+}
+"#,
+        )],
+    );
+    assert_eq!(receiver(&g, "made()", "parse()"), new);
+    assert_eq!(receiver(&g, "local()", "host()"), new);
+    assert_eq!(receiver(&g, "factory()", "host()"), new);
+    assert_eq!(receiver(&g, "parse()", "host()"), own);
+    assert_eq!(receiver(&g, "param()", "host()"), None);
+
+    let g = build(
+        "receiver-py",
+        &[(
+            "b.py",
+            r#"class Builder:
+    def host(self, h):
+        self.h = h
+        return self
+
+    def parse(self, s):
+        self.host(s)
+        return self
+
+
+def make():
+    b = Builder()
+    return b
+
+
+def made():
+    Builder().parse("x")
+
+
+def factory():
+    make().host("e")
+
+
+def param(b):
+    b.host("d")
+"#,
+        )],
+    );
+    assert_eq!(receiver(&g, "made()", "parse()"), new);
+    assert_eq!(receiver(&g, "factory()", "host()"), new);
+    assert_eq!(receiver(&g, "parse()", "host()"), own);
+    assert_eq!(receiver(&g, "param()", "host()"), None);
+
+    let g = build(
+        "receiver-swift",
+        &[(
+            "b.swift",
+            r#"final class Builder {
+    var h = ""
+    func host(_ x: String) -> Builder { h = x; return self }
+    func parse(_ s: String) -> Builder { _ = self.host(s); return self }
+}
+func made() { _ = Builder().parse("x") }
+func param(b: Builder) { _ = b.host("d") }
+"#,
+        )],
+    );
+    assert_eq!(receiver(&g, "made()", "parse()"), new);
+    assert_eq!(receiver(&g, "parse()", "host()"), own);
+    assert_eq!(receiver(&g, "param()", "host()"), None);
 }

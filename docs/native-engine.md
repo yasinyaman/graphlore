@@ -1102,6 +1102,17 @@ puma's `with_mutex`, Ruby's `@m.synchronize { yield }`) makes what the
 closure touches `locked`. The race candidates go from 19 to 8 on Alamofire
 and from 55 to 51 on puma; on the others they do not change.
 
+A method call says what it is called on ([section
+71](engine-rules.md#s71)): `receiver: "new"` when the object was made just
+before it (`Builder().parse(s)`, a chain on one, a fresh local, what a factory
+such as `newBuilder()` makes), `receiver: "self"` when it is the caller's own.
+A builder method only ever called so touches a builder no other thread sees,
+and its fields' accesses do not count (`confined`). In Kotlin a name written
+alone as an argument is now read as the value it is, never a function
+(`append(host)` beside `fun host(h)`), and a named argument's label as no value.
+On okhttp the candidates go from 20 to 18; the rest of the builders are still
+reached through locals assigned from a factory, which the engine does not read.
+
 A write through a local that holds a new object is `fresh` in these
 languages too ([section 69](engine-rules.md#s69)): `new T(…)` in JavaScript,
 PHP and Scala, a literal, and in Python, Kotlin and Swift a call `T(…)` of a

@@ -102,6 +102,22 @@ All notable changes to this project are documented here. The format is based on
   `cpp/declaration-with-a-function-argument-is-a-variable`).
 
 ### Changed
+- **A method called on a new object, or on its own** (native engine 0.5.87).
+  A `calls` edge to a method says `receiver: "new"` when the object was made
+  just before it (`Builder().parse(s)`, a chain on one, a fresh local, what a
+  callable that gives back only new objects makes) and `receiver: "self"` for
+  a call on the caller's own object. `graphlore_race_candidates` leaves out a
+  field touched only by methods of its class that are only ever called so
+  (`confined` in `left_out`). A nested class's constructor (`Outer.Inner()`)
+  now makes a fresh local, and a Kotlin scope function's closure (`x?.let {
+  … }`) no longer ends one. okhttp's candidates go from 20 to 18.
+- **Kotlin: a name written alone as an argument is a value** (native engine
+  0.5.87): `append(host)` beside `fun host(h)` reads the property and is no
+  `indirect_call` (a function value is `::host`), and a named argument's label
+  (`HttpUrl(scheme = s)`) is no value. 189 wrong edges go on okhttp.
+- **A call inside a spawned closure, inside a closure run under its callee's
+  lock** is `locked` on its `calls` edge, not on the `spawns` edge beside it
+  (Alamofire: 3 edges).
 - **A lock held by the caller, or by the function a closure is handed to**
   (native engine 0.5.87). A `calls` edge is `locked` when every site holds
   a lock (never a function handed to a spawn), and `graphlore_race_candidates`

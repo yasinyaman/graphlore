@@ -49,6 +49,12 @@ pub const SPAWN_SITE: u8 = 8;
 /// yet handed anywhere (`h := new(Host)`, `var h = new Host()`): a write
 /// through it touches what no other thread sees yet.
 pub const FRESH: u8 = 64;
+/// On a `calls` edge: the method is called on an object made just before
+/// it (`Builder().parse(…)`, a fresh local), which no other thread sees yet.
+pub const RECEIVER_NEW: u8 = FRESH;
+/// On a `calls` edge: the method is called on its caller's own object
+/// (`this.host(s)`). A call edge holds no spawn site, whose bit this is.
+pub const RECEIVER_SELF: u8 = SPAWN_SITE;
 const CTX_SHIFT: u8 = 4;
 const CTX_MASK: u8 = (0b11 << CTX_SHIFT) | 128;
 pub const GOROUTINE: u8 = 1 << CTX_SHIFT;
@@ -138,10 +144,10 @@ pub fn spawn_at(ranges: &[(usize, usize, u8)], byte: usize) -> Option<&'static s
 
 /// Edge flags of two sites of one edge: spawned or unsafe if either is,
 /// locked only if both are (Eraser's lockset intersection, as a boolean),
-/// fresh only if both are.
+/// fresh only if both are, and a call's receiver only if both say it.
 pub fn merge(a: u8, b: u8) -> u8 {
     let ctx = if a & CTX_MASK != 0 { a & CTX_MASK } else { b & CTX_MASK };
-    ((a | b) & (SPAWNED | UNSAFE)) | (a & b & (LOCKED | FRESH)) | ctx
+    ((a | b) & (SPAWNED | UNSAFE)) | (a & b & (LOCKED | FRESH | RECEIVER_SELF)) | ctx
 }
 
 /// The ranges of one file, gathered node by node in the walk's order.
@@ -162,6 +168,9 @@ pub struct Walk {
     /// Where a function calls a closure it takes: `(call start, the
     /// function's start)`; `locks_closure` reads which are under a lock.
     pub param_calls: Vec<(usize, usize)>,
+    /// What each return gives back: `(the function's start, a new object)`;
+    /// `returns_new` reads which functions give back only new objects.
+    returns: Vec<(usize, bool)>,
 }
 
 impl Walk {
@@ -170,6 +179,8 @@ impl Walk {
         // `b.n = 1` is a call of `n=`, never a write through `b`)
         if let Some(l) = lang {
             if !matches!(l, Lang::Rust | Lang::C | Lang::Cpp | Lang::Ruby) {
+                // (before the local it returns is read as handed on)
+                self.returns(n, src, anc, l);
                 self.locals(n, src, anc, l);
             }
             if !matches!(l, Lang::C | Lang::Cpp) {
@@ -380,9 +391,12 @@ impl Walk {
         // A closure written after the declaration holds the local: it can be
         // stored and run once the object has been handed on (Swift
         // `monitor.didCreateTask = { _ in interceptor.credential = c }`)
-        let in_closure = anc
-            .iter()
-            .any(|a| a.start_byte() >= from && a.start_byte() <= at && lambda(lang, a.kind_str()));
+        let in_closure = anc.iter().enumerate().any(|(i, a)| {
+            a.start_byte() >= from
+                && a.start_byte() <= at
+                && lambda(lang, a.kind_str())
+                && !in_place(lang, &anc[..i], src)
+        });
         let field = |k: &str| parent.and_then(|p| p.by_field(k)).is_some_and(|o| o.id() == n.id());
         // (Kotlin `b.n`, read as `navigation_expression` and, as an
         // assignment's target, `directly_assignable_expression`: the local and
@@ -394,7 +408,7 @@ impl Walk {
         };
         let member_object = match (lang, parent.map(|p| p.kind_str())) {
             (Lang::Go, Some("selector_expression")) => field("operand"),
-            (Lang::Java, Some("field_access")) => field("object"),
+            (Lang::Java, Some("field_access" | "method_invocation")) => field("object"),
             (Lang::CSharp, Some("member_access_expression")) => field("expression"),
             (Lang::Python, Some("attribute")) => field("object"),
             (Lang::Kotlin, Some("navigation_expression" | "directly_assignable_expression")) => {
@@ -459,6 +473,100 @@ impl Walk {
         if takes {
             self.param_calls.push((n.start_byte(), func.start_byte()));
         }
+    }
+
+    /// A value a function gives back (`return x`, Kotlin's and Scala's
+    /// `= x` body), and whether it is a new object: one made there, or a
+    /// fresh local not yet handed anywhere.
+    fn returns<'t>(&mut self, n: Node<'t>, src: &[u8], anc: &[Node<'t>], lang: Lang) {
+        let k = n.kind_str();
+        let (func, value) = match (lang, k) {
+            // `fun newBuilder(): Builder = Builder(this)`
+            (Lang::Kotlin, "function_body") if text(n, src).starts_with('=') => {
+                let Some(f) = anc.last().filter(|a| function_decl(lang, a.kind_str())) else {
+                    return;
+                };
+                (*f, kids(n).into_iter().find(|c| c.is_named()))
+            }
+            // `def newBuilder = new Builder(this)`
+            (Lang::Scala, "function_definition") => {
+                match n.by_field("body").filter(|b| b.kind_str() != "block") {
+                    Some(b) => (n, Some(b)),
+                    None => return,
+                }
+            }
+            (_, "return_statement" | "return_expression")
+            | (Lang::Kotlin, "jump_expression")
+            | (Lang::Swift, "control_transfer_statement") => {
+                let t = text(n, src);
+                if !t.starts_with("return") || t.starts_with("return@") {
+                    return;
+                }
+                // the function the return leaves: a closure's own is not
+                // its function's (a Kotlin `return` in an inline closure
+                // leaves the function, with what it gives back unread)
+                let Some(owner) = anc
+                    .iter()
+                    .rev()
+                    .find(|a| function_decl(lang, a.kind_str()) || lambda(lang, a.kind_str()))
+                else {
+                    return;
+                };
+                if lambda(lang, owner.kind_str()) {
+                    if lang == Lang::Kotlin {
+                        if let Some(f) =
+                            anc.iter().rev().find(|a| function_decl(lang, a.kind_str()))
+                        {
+                            self.returns.push((f.start_byte(), false));
+                        }
+                    }
+                    return;
+                }
+                let mut vals: Vec<Node> = kids(n).into_iter().filter(|c| c.is_named()).collect();
+                // (Go `return a, b`)
+                if vals.len() == 1 && vals[0].kind_str() == "expression_list" {
+                    vals = kids(vals[0]).into_iter().filter(|c| c.is_named()).collect();
+                }
+                match vals.as_slice() {
+                    [] => return,
+                    [v] => (*owner, Some(*v)),
+                    _ => (*owner, None),
+                }
+            }
+            _ => return,
+        };
+        let mut v = value;
+        while let Some(p) = v.filter(|p| p.kind_str() == "parenthesized_expression") {
+            v = kids(p).into_iter().find(|c| c.is_named());
+        }
+        let new = v.is_some_and(|v| {
+            fresh_value(v, src, lang, &self.types)
+                || (matches!(v.kind_str(), "identifier" | "simple_identifier" | "variable_name")
+                    && self.fresh_local(&text(v, src), v.start_byte()))
+        });
+        self.returns.push((func.start_byte(), new));
+    }
+
+    /// Whether the local `name` holds, at `at`, an object nothing else has
+    /// been handed.
+    fn fresh_local(&self, name: &str, at: usize) -> bool {
+        self.locals
+            .iter()
+            .filter(|(lo, hi, nm, _)| *lo <= at && at < *hi && nm == name)
+            .max_by_key(|(lo, _, _, _)| *lo)
+            .is_some_and(|l| l.3)
+    }
+
+    /// The functions whose every return gives back a new object, by their
+    /// start byte.
+    pub fn returns_new(&self) -> Vec<usize> {
+        let mut out: Vec<usize> = Vec::new();
+        for &(f, _) in &self.returns {
+            if !out.contains(&f) && self.returns.iter().all(|&(g, new)| g != f || new) {
+                out.push(f);
+            }
+        }
+        out
     }
 
     /// The callables whose closure parameter runs under a lock they take,
@@ -1080,10 +1188,12 @@ fn fresh_value(v: Node, src: &[u8], lang: Lang, types: &std::collections::HashSe
         Lang::Kotlin | Lang::Swift => match k {
             "array_literal" | "dictionary_literal" => true,
             "call_expression" => Call::of(v, src, lang).is_some_and(|c| {
-                // (`Box()`, `pkg.Box()`; not `box.make()` through a value)
-                (c.recv.is_empty() || c.recv.chars().next().is_some_and(|x| x.is_lowercase()))
-                    && a_type(&c.name)
-            }),
+                // (`Box()`, `pkg.Box()`, a nested class's `Request.Builder()`;
+                // not `box.make()` through a value nor `Box.shared()`)
+                c.recv.split('.').all(|seg| {
+                    !seg.is_empty() && seg.chars().all(|x| x.is_alphanumeric() || x == '_')
+                }) || c.recv.is_empty()
+            } && a_type(&c.name)),
             _ => false,
         },
         Lang::Scala => match k {
@@ -1153,6 +1263,22 @@ fn is_call(kind: &str) -> bool {
             | "member_call_expression"
             | "scoped_call_expression"
     )
+}
+
+/// Kotlin's scope functions and `forEach`, which run the closure handed to
+/// them in place, before they return (`x?.let { … }`, `b.apply { … }`): a
+/// local used there is not held for later. `around` holds the closure's
+/// ancestors, nearest last.
+fn in_place(lang: Lang, around: &[Node], src: &[u8]) -> bool {
+    if lang != Lang::Kotlin {
+        return false;
+    }
+    let Some(call) = around.iter().rev().take(3).find(|a| a.kind_str() == "call_expression") else {
+        return false;
+    };
+    let callee = kids(*call).first().map(|c| text(*c, src)).unwrap_or_default();
+    let name = callee.rsplit(['.', '?']).next().unwrap_or("").trim();
+    matches!(name, "let" | "also" | "apply" | "run" | "with" | "takeIf" | "takeUnless" | "forEach")
 }
 
 /// A named function or method, whose parameters a call in its body can call.

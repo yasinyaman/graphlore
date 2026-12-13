@@ -36,10 +36,25 @@ pub struct TypedEdge {
 
 /// What a `reads` / `writes` edge says of its sites' concurrency, as
 /// graph.json writes it: `concurrent` (what runs them on another thread),
-/// `locked` (every site holds a lock), `unsafe`. Nothing when none is.
-pub fn sync_keys(sync: u8) -> Vec<(&'static str, serde_json::Value)> {
-    use crate::concurrency::{ctx_name, FRESH, LOCKED, SPAWNED, UNSAFE};
+/// `locked` (every site holds a lock), `unsafe`, `fresh`. Nothing when none
+/// is. A `calls` edge says `locked` and `receiver` (`new`, `self`).
+pub fn sync_keys(relation: &str, sync: u8) -> Vec<(&'static str, serde_json::Value)> {
+    use crate::concurrency::{
+        ctx_name, FRESH, LOCKED, RECEIVER_NEW, RECEIVER_SELF, SPAWNED, UNSAFE,
+    };
     let mut out = Vec::new();
+    // (a call's own: what it is called on)
+    if relation == "calls" {
+        if sync & LOCKED != 0 {
+            out.push(("locked", serde_json::json!(true)));
+        }
+        if sync & RECEIVER_NEW != 0 {
+            out.push(("receiver", serde_json::json!("new")));
+        } else if sync & RECEIVER_SELF != 0 {
+            out.push(("receiver", serde_json::json!("self")));
+        }
+        return out;
+    }
     if sync & SPAWNED != 0 {
         out.push(("concurrent", serde_json::json!(ctx_name(sync).unwrap_or("thread"))));
     }
@@ -226,7 +241,7 @@ impl Links {
             if let Some(r) = e.runs {
                 v["runs"] = json!(r.as_str());
             }
-            for (k, x) in sync_keys(e.sync) {
+            for (k, x) in sync_keys(e.relation, e.sync) {
                 v[k] = x;
             }
             head.push(v);
@@ -272,7 +287,7 @@ struct TypedOut<'a>(&'a TypedEdge, &'a [String]);
 impl Serialize for TypedOut<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let TypedOut(e, paths) = self;
-        let keys = sync_keys(e.sync);
+        let keys = sync_keys(e.relation, e.sync);
         let mut m = s.serialize_map(Some(9 + usize::from(e.runs.is_some()) + keys.len()))?;
         m.serialize_entry("source", &*e.source)?;
         m.serialize_entry("target", &*e.target)?;
