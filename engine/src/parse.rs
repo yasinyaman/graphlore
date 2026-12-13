@@ -289,6 +289,16 @@ pub fn file_facts(
             facts.test_regions = module.test_regions(root, src);
             step(3, &mut at);
             crate::refs::read(module, root, src, &mut facts);
+            // (C, C++ `int n GUARDED_BY(mu);`: the annotation was blanked for
+            // the grammar, at the same bytes; it is read from the source)
+            if matches!(lang, Lang::C | Lang::Cpp) && src != original {
+                for d in facts.defs.iter_mut().filter(|d| d.kind.is_state()) {
+                    let Some(written) = original.get(d.start_byte..d.end_byte) else { continue };
+                    if let Some(g) = crate::concurrency::guarded_in(written) {
+                        d.rare_mut().guarded_by = Some(g);
+                    }
+                }
+            }
             step(4, &mut at);
             crate::http::read(lang, root, src, &mut facts);
             step(5, &mut at);

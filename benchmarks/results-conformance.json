@@ -1,6 +1,6 @@
 {
- "passed": 3193,
- "total": 3602,
+ "passed": 3194,
+ "total": 3603,
  "cases": [
   {
    "id": "python/module-function",
@@ -24732,6 +24732,12 @@
   },
   {
    "id": "cpp/dot-member-write-writes-the-member-around-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/declaration-with-a-function-argument-is-a-variable",
    "ok": true,
    "missing": [],
    "unwanted": []

@@ -674,7 +674,10 @@ def _with_written_by(edges: list[dict]) -> list[dict]:
 # --- concurrency -------------------------------------------------------------
 
 # The languages whose concurrency the native engine reads (`engine/src/concurrency.rs`).
-_CONCURRENCY_LANGUAGES = frozenset({"go", "java", "csharp", "rust"})
+_CONCURRENCY_LANGUAGES = frozenset({"go", "java", "csharp", "rust", "c", "cpp"})
+# Where `volatile` makes a store visible to other threads (in C and C++ it
+# does not: it is no synchronization there).
+_VOLATILE_SYNCS = frozenset({"java", "csharp"})
 # How far calls are followed from a function that runs on another thread
 # (a spawned function, a web route's handler) to the code it runs there.
 _RACE_HOPS = 4
@@ -781,7 +784,7 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
         if sync and sync != "volatile":
             skip(f"sync:{sync}")
             continue
-        if sync == "volatile" and all(
+        if sync == "volatile" and lang in _VOLATILE_SYNCS and all(
                 str(w[2].get("context", "")) == "assign" for w in writes):
             skip("volatile_stores")
             continue

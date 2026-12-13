@@ -959,7 +959,11 @@ saved community names are keyed by.
 A variable written on one thread and read on another is the shared state a
 race detector looks for, and Go, Java, C# and Rust write out where that
 happens: `go func(){…}()`, `new Thread(…)`, `Task.Run(…)`, `thread::spawn(…)`;
-`mu.Lock()`, `synchronized`, `lock`, `let g = m.lock()`; `unsafe { … }`. The
+`mu.Lock()`, `synchronized`, `lock`, `let g = m.lock()`; `unsafe { … }`. C and
+C++ write it as library calls: `pthread_create(&t, 0, worker, arg)`,
+`std::thread t(worker)`; `pthread_mutex_lock(&m)` … `pthread_mutex_unlock(&m)`,
+`std::lock_guard<std::mutex> g(m)`, clang's `GUARDED_BY(mu)` ([section
+66](engine-rules.md#s66)). The
 engine reads those off the syntax (`engine/src/concurrency.rs`, the rules in
 [engine-rules.md](engine-rules.md#s63)) and keeps them on the state edges as
 extra keys, written only when set:
@@ -994,7 +998,7 @@ answers with leads to confirm, not races found.
 | | resty (Go) | retrofit (Java) | RestSharp (C#) | ripgrep (Rust) |
 |---|--:|--:|--:|--:|
 | state edges | 2,327 | 857 | 2,631 | 2,530 |
-| … `locked` | 382 | 16 | 12 | 12 |
+| … `locked` | 388 | 16 | 12 | 12 |
 | … `concurrent` | 14 | 0 | 4 | 0 |
 | `spawns` edges | 79 | 6 | 5 | 1 |
 | state nodes with `sync` | 42 | 21 | 5 | 18 |
@@ -1029,6 +1033,33 @@ before a spawn. Also without an edge: which lock is held, a lock its caller
 took, a callback a library runs on another thread without a spawn written in
 the code (an executor field named `service`, a `Runnable` class, `extends
 Thread`), a fresh local reassigned later, aliases, and every other language.
+
+resty's `locked` count was 382 before a release on a path that leaves (`if
+err != nil { mu.Unlock(); return err }`) stopped ending the lock for the
+statements after it: the six edges it added were each read against the
+source. In C and C++:
+
+| | nginx (C) | leveldb (C++) | cpr (C++) | hiredis (C) | cJSON (C) |
+|---|--:|--:|--:|--:|--:|
+| state edges | 40,115 | 3,825 | 4,564 | 1,671 | 1,110 |
+| … `locked` | 772 | 176 | 127 | 0 | 0 |
+| `spawns` edges | 1 | 2 | 21 | 0 | 0 |
+| state nodes with `sync` | 55 | 41 | 15 | 0 | 0 |
+| `guarded_by` | 0 | 44 | 0 | 0 | 0 |
+| race candidates | 51 | 0 | 41 | 0 | 0 |
+
+Measured 2026-12-13 with engine 0.5.87. nginx's one spawn is its thread
+pool (`ngx_thread_pool_init` → `ngx_thread_pool_cycle`); its workers are
+processes, and a task's handler, which `ngx_thread_task_post` runs from a
+struct field, is not read. Its first reading put `ngx_time_update`'s writes
+at the top, unlocked: they are under `if (!ngx_trylock(&ngx_time_lock))
+return;`, and the thread pool's queue under `if (ngx_thread_mutex_lock(…) !=
+NGX_OK) return NULL;`, which is why such an `if` holds its lock after it.
+What is left there is reached through `ngx_notify(ngx_thread_pool_handler)`,
+a callback the event loop runs, which the walk of 4 calls follows as if the
+thread ran it. leveldb's background work is started through
+`env_->Schedule(&DBImpl::BGWork, this)`, a callback the engine does not read
+as a spawn, so none of its state is reached from a thread.
 
 ### HTTP routes and requests
 

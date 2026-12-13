@@ -2325,6 +2325,7 @@ fn misread_variable<'t>(
     src: &[u8],
     anc: &[Node],
     locals: &[Local],
+    function: &dyn Fn(&str) -> bool,
 ) -> Option<Misread<'t>> {
     if n.kind_str() != "declaration" || anc.last()?.kind_str() != "compound_statement" {
         return None;
@@ -2407,9 +2408,13 @@ fn misread_variable<'t>(
                 .collect::<Vec<String>>()
         })
         .unwrap_or_default();
+    // (`std::thread t(worker);`: a function of the file, and no type of its
+    // name, is no parameter's type either, [dcl.ambig.res])
     let known = |a: &Node| {
         let t = text(*a, src);
-        params_of.contains(&t) || locals.iter().any(|l| l.name == t && lo <= l.byte && l.byte < at)
+        params_of.contains(&t)
+            || locals.iter().any(|l| l.name == t && lo <= l.byte && l.byte < at)
+            || function(&t)
     };
     if !this_arg && !args.iter().all(known) {
         return None;
@@ -10736,7 +10741,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // (a local hides a type of its name)
         if facts.lang == Some(crate::lang::Lang::Cpp) {
             if let Some((name, ty, args, calls, qualified, this_arg)) =
-                misread_variable(n, src, &anc, &locals)
+                misread_variable(n, src, &anc, &locals, &|t: &str| {
+                    let mut f = false;
+                    for d in facts.defs.iter().filter(|d| d.parent.is_none() && d.name == t) {
+                        if d.kind.is_class_like() || d.kind == crate::facts::DefKind::TypeAlias {
+                            return false;
+                        }
+                        f |= d.kind.is_callable();
+                    }
+                    f
+                })
             {
                 let (lo, hi) = (n.start_byte(), n.end_byte());
                 for d in facts.defs.iter_mut() {

@@ -130,6 +130,21 @@ fn go_goroutines_locks_and_synchronized_state() {
 }
 
 #[test]
+fn go_an_unlock_on_a_path_that_returns_keeps_the_lock_after_it() {
+    let g = build(
+        "go_early",
+        &[(
+            "a.go",
+            "package main\n\nimport \"sync\"\n\nvar mu sync.Mutex\nvar n int\nvar after int\n\n\
+             func put(err error) error {\n\tmu.Lock()\n\tif err != nil {\n\t\tmu.Unlock()\n\t\treturn err\n\t}\n\
+             \tn = 1\n\tmu.Unlock()\n\tafter = 2\n\treturn nil\n}\n",
+        )],
+    );
+    assert_eq!(keys(&g, "put()", "writes", "n"), (None, true, false));
+    assert_eq!(keys(&g, "put()", "writes", "after"), (None, false, false));
+}
+
+#[test]
 fn java_threads_executors_and_monitors() {
     let g = build(
         "java",
@@ -240,6 +255,94 @@ fn rust_spawns_guards_and_unsafe_statics() {
     assert_eq!(sync(&g, "OPS").as_deref(), Some("atomic"));
     assert_eq!(sync(&g, "CONFIG").as_deref(), Some("once"));
     assert_eq!(sync(&g, "COUNT"), None);
+}
+
+#[test]
+fn c_pthreads_paired_locks_and_synchronized_state() {
+    let g = build(
+        "c",
+        &[(
+            "a.c",
+            "#include <pthread.h>\n#include <stdatomic.h>\n\n\
+             int hits;\nint total;\nint after;\nint spun;\nint early;\n\
+             pthread_mutex_t mu;\natomic_int ops;\nstatic __thread int mine;\nvolatile int flag;\n\
+             struct pool { int mutex_held; int jobs; };\nstruct pool p;\n\n\
+             void *worker(void *arg) { hits++; return 0; }\n\n\
+             void start(void) {\n    pthread_t t;\n    pthread_create(&t, NULL, worker, NULL);\n}\n\n\
+             void start_cast(void) {\n    pthread_t t;\n    pthread_create(&t, 0, (void *(*)(void *)) worker, 0);\n}\n\n\
+             void lock_pair(void) {\n    pthread_mutex_lock(&mu);\n    total = 1;\n    pthread_mutex_unlock(&mu);\n    after = 2;\n}\n\n\
+             void spin_pair(int *l) {\n    ngx_spinlock(l, 1, 2048);\n    spun = 1;\n    ngx_unlock(l);\n}\n\n\
+             void unpaired(void) {\n    pthread_mutex_lock(&mu);\n    early = 1;\n}\n\n\
+             void clocked(void) {\n    clock_lock(&mu);\n    after = 3;\n}\n\n\
+             int tl;\nint stamp;\nint late;\nint cached;\n\n\
+             int qn;\nint qafter;\n\n\
+             void *cycle(void *tp) {\n    if (ngx_thread_mutex_lock(&mu, 0) != 0) {\n        return 0;\n    }\n    while (qn == 0) {\n        if (wait(&mu) != 0) {\n            ngx_thread_mutex_unlock(&mu, 0);\n            return 0;\n        }\n    }\n    qn = 1;\n    if (ngx_thread_mutex_unlock(&mu, 0) != 0) {\n        return 0;\n    }\n    qafter = 1;\n    return 0;\n}\n\n\
+             void timed(void) {\n    if (!ngx_trylock(&tl)) {\n        return;\n    }\n    if (cached) {\n        ngx_unlock(&tl);\n        return;\n    }\n    stamp = 1;\n    ngx_unlock(&tl);\n    late = 1;\n}\n",
+        )],
+    );
+    assert_eq!(spawns(&g, "start()", "worker()").as_deref(), Some("thread"));
+    assert_eq!(spawns(&g, "start_cast()", "worker()").as_deref(), Some("thread"));
+    // between the lock and its release; not after it
+    assert_eq!(keys(&g, "lock_pair()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "lock_pair()", "writes", "after"), (None, false, false));
+    assert_eq!(keys(&g, "spin_pair()", "writes", "spun"), (None, true, false));
+    // a call that names a lock counts only when its release follows
+    assert_eq!(keys(&g, "unpaired()", "writes", "early"), (None, false, false));
+    assert_eq!(keys(&g, "clocked()", "writes", "after"), (None, false, false));
+    // past a trylock whose failure leaves, the lock is held; an unlock on a
+    // path that returns does not let it go for what follows
+    assert_eq!(keys(&g, "timed()", "writes", "stamp"), (None, true, false));
+    assert_eq!(keys(&g, "timed()", "writes", "late"), (None, false, false));
+    // a lock taken, and let go, in an `if` that leaves when it fails
+    assert_eq!(keys(&g, "cycle()", "writes", "qn"), (None, true, false));
+    assert_eq!(keys(&g, "cycle()", "writes", "qafter"), (None, false, false));
+    assert_eq!(sync(&g, "mu").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "ops").as_deref(), Some("atomic"));
+    assert_eq!(sync(&g, "mine").as_deref(), Some("thread_local"));
+    assert_eq!(sync(&g, "flag").as_deref(), Some("volatile"));
+    assert_eq!(sync(&g, "hits"), None);
+    // a field whose name says mutex is no mutex
+    assert_eq!(sync(&g, "mutex_held"), None);
+}
+
+#[test]
+fn cpp_threads_guards_and_guarded_fields() {
+    let g = build(
+        "cpp",
+        &[(
+            "a.cpp",
+            "#include <thread>\n#include <mutex>\n#include <atomic>\n#include <future>\n\n\
+             int hits;\nint total;\nint after;\nint task_done;\nint deferred;\nint called;\n\
+             std::mutex mu;\nstd::atomic<int> ops;\nthread_local int mine;\n\n\
+             class Counter {\n  public:\n    void bump();\n    std::mutex mu_;\n    int n_ GUARDED_BY(mu_);\n};\n\n\
+             void worker() { hits++; }\n\n\
+             void start() {\n    std::thread t(worker);\n    t.join();\n}\n\n\
+             void start_lambda() {\n    std::thread t([] { hits = 2; });\n    t.join();\n}\n\n\
+             void start_async() {\n    auto f = std::async(std::launch::async, [] { task_done = 1; });\n}\n\n\
+             void guard() {\n    std::lock_guard<std::mutex> g(mu);\n    total = 1;\n}\n\n\
+             void method_pair() {\n    mu.lock();\n    total = 2;\n    mu.unlock();\n    after = 1;\n}\n\n\
+             void defer() {\n    std::unique_lock<std::mutex> l(mu, std::defer_lock);\n    deferred = 1;\n}\n\n\
+             void plain() {\n    called = 1;\n}\n",
+        )],
+    );
+    assert_eq!(spawns(&g, "start()", "worker()").as_deref(), Some("thread"));
+    assert_eq!(keys(&g, "start_lambda()", "writes", "hits"), (Some("thread".into()), false, false));
+    assert_eq!(
+        keys(&g, "start_async()", "writes", "task_done"),
+        (Some("task".into()), false, false)
+    );
+    // a guard holds its lock to the block's end
+    assert_eq!(keys(&g, "guard()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "method_pair()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "method_pair()", "writes", "after"), (None, false, false));
+    // a guard made with `std::defer_lock` holds nothing yet
+    assert_eq!(keys(&g, "defer()", "writes", "deferred"), (None, false, false));
+    assert_eq!(keys(&g, "plain()", "writes", "called"), (None, false, false));
+    assert_eq!(sync(&g, "mu").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "ops").as_deref(), Some("atomic"));
+    assert_eq!(sync(&g, "mine").as_deref(), Some("thread_local"));
+    let n = g["nodes"].as_array().unwrap().iter().find(|n| n["label"] == "n_").unwrap();
+    assert_eq!(n["guarded_by"], "mu_");
 }
 
 #[test]

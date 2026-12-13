@@ -63,6 +63,28 @@ All notable changes to this project are documented here. The format is based on
   `augmented`, `mutate`, `read`, …) and the engine's `concurrent`, `locked`,
   `unsafe` and `fresh` when set.
 
+- **Concurrency context in C and C++ too** (native engine 0.5.87): a
+  function handed to `pthread_create`, `thrd_create`, `CreateThread`,
+  `_beginthreadex`, `std::thread` / `std::jthread` (called, declared or
+  made with `new`) or `std::async` is a `spawns` edge, a lambda there a
+  spawned closure; a lock is held between a call whose name ends in `lock`
+  and the call that lets the same lock go in the same block
+  (`pthread_mutex_lock(&m)` … `pthread_mutex_unlock(&m)`, `ngx_shmtx_lock`,
+  `m.lock()` … `m.unlock()`), after an `if` that leaves when the lock, or a
+  trylock, fails, and to the block's end after a C++ guard
+  (`std::lock_guard`, `std::unique_lock`, `std::scoped_lock`, `MutexLock`).
+  `pthread_mutex_t`, `std::mutex`, `std::atomic<…>`, `_Atomic`,
+  `ngx_atomic_t`, `thread_local` / `__thread` and `once_flag` give a state
+  node its `sync`, and clang's `GUARDED_BY(mu)` its `guarded_by`.
+  `graphlore_race_candidates` reads C and C++, and counts `volatile` as
+  synchronization only in Java and C#. On nginx: the thread pool's spawn,
+  772 locked state edges, 51 candidates; leveldb 44 `guarded_by`; cpr 21
+  spawns (`docs/engine-rules.md`, section 66).
+- C++: `T x(f);` in a function body, where `f` names a function of the file
+  and no type, is a variable of type `T` built with `f`, not the function
+  declaration the grammar reads: `std::thread t(worker);` (conformance case
+  `cpp/declaration-with-a-function-argument-is-a-variable`).
+
 ### Changed
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the
@@ -90,6 +112,13 @@ All notable changes to this project are documented here. The format is based on
   the config block written by hand, the commands for an older Claude Code) and
   `docs/tools.md` has "The graph in a browser" (what graph.html holds). The
   website's landing page links to the full list of questions.
+
+- **A lock let go on a path that leaves is still held after it**, in every
+  language the engine reads for concurrency: `if err != nil { mu.Unlock();
+  return err }` no longer ends the locked range for the statements that
+  follow (a release in an `if`'s condition still does). On resty, 6 edges
+  more are `locked`, each read against the source; RestSharp, retrofit and
+  ripgrep unchanged.
 
 - **A data-flow walk stops at a field most of the project shares.**
   `graphlore_impact(relations="dataflow")` lists a field or variable that

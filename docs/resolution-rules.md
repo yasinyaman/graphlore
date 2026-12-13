@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-13 with graphlore-engine 0.5.87: **3193 of 3602 rules hold**
+Measured 2026-12-13 with graphlore-engine 0.5.87: **3194 of 3603 rules hold**
 (356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
 six sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
@@ -161,7 +161,7 @@ holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
 scip-java — 1382 of the 1443 cases the thirteen languages had then (the
-list has 3602 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+list has 3603 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
 since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
 engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
@@ -3194,7 +3194,7 @@ Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the l
 | a member of an untagged union a typedef names is written through a struct value holding it | `untagged-typedef-union-member` | – | yes |
 | writing a member through `.` writes the member or variable it is stored in, up to the first `->` | `dot-member-write-writes-the-member-around-it` | – | yes |
 
-### cpp (276 of 330)
+### cpp (277 of 331)
 
 ISO C++, [basic.lookup] (unqualified, qualified and argument-dependent lookup), [class.member.lookup], [dcl.ambig.res].
 
@@ -3532,6 +3532,7 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | return {a, b} is a call of the return type's constructor | `cpp-return-braced-list-calls-constructor` | – | yes |
 | a non-member operator+ in the operand class's namespace is the one called | `cpp-operator-plus-found-by-adl` | – | yes |
 | writing a member through `.` writes the member it is stored in; through `->` it does not | `dot-member-write-writes-the-member-around-it` | – | yes |
+| `T x(f);` where `f` names a function of the file and no type declares a variable `x` of type T, constructed with `f` | `declaration-with-a-function-argument-is-a-variable` | – | yes |
 
 ### ruby (84 of 149)
 
@@ -3902,4 +3903,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3193 of 3602 rules hold
+3194 of 3603 rules hold

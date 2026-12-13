@@ -31,7 +31,7 @@ graph.json analysis tools:
                            hangs by one link (files, directories or nodes)
   - graphlore_surprises  : unexpected cross-domain connections, shared state, co-change
   - graphlore_race_candidates: state touched from another thread, written, and not
-                          always under a lock (Go, Java, C#, Rust): data-race leads
+                          always under a lock (Go, Java, C#, Rust, C, C++): data-race leads
   - graphlore_communities: Leiden community summaries
   - graphlore_search     : node name/label search
   - graphlore_neighbors  : 1-hop neighbors of a node
@@ -3998,7 +3998,7 @@ _RACE_NOTE = (
 
 @_tool(annotations=ToolAnnotations(title="Data-race candidates", read_only_hint=True))
 def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str = "") -> str:
-    """Data-race leads in Go, Java, C# and Rust: state written, touched from another thread.
+    """Data-race leads in Go, Java, C#, Rust, C and C++: state written, touched from another thread.
 
     A row is a variable or field touched by code on another thread, written
     somewhere and not always under a lock: ``why``, ``score`` / ``strength`` and

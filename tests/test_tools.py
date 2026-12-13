@@ -14913,6 +14913,38 @@ def test_race_candidates_empty_reply_says_so(tmp_path, monkeypatch):
     assert "No data-race candidates" in server.graphlore_race_candidates()
 
 
+
+def test_race_candidates_read_c_and_count_its_volatile_as_no_synchronization(tmp_path, monkeypatch):
+    def state(i, lang, file, **extra):
+        return {"id": i, "label": i, "kind": "variable", "language": lang,
+                "source_file": file, "source_location": "L1", **extra}
+
+    def fn(i, lang, file):
+        return {"id": i, "label": f"{i}()", "kind": "function", "language": lang,
+                "source_file": file, "source_location": "L5-L7"}
+
+    def e(s, t, rel, ctx="assign", **extra):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "x", "source_location": "L9", **extra}
+
+    g = {"graph": {"engine": "graphlore", "schema_version": 8},
+         "nodes": [state("flag", "c", "a.c", sync="volatile"),
+                   state("stop", "java", "A.java", sync="volatile"),
+                   state("n", "cpp", "a.cpp", guarded_by="mu_"),
+                   fn("start", "c", "a.c"), fn("worker", "c", "a.c"), fn("main", "c", "a.c"),
+                   fn("jrun", "java", "A.java"), fn("crun", "cpp", "a.cpp")],
+         "edges": [e("start", "worker", "spawns", "thread"), e("worker", "flag", "writes"),
+                   e("main", "flag", "reads", "read"),
+                   e("jrun", "stop", "writes", concurrent="thread"),
+                   e("crun", "n", "writes", concurrent="thread")]}
+    _write_graph(tmp_path, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    # C's volatile orders nothing between threads: the store is a candidate
+    assert [c["state"] for c in got["candidates"]] == ["flag"]
+    assert got["left_out"] == {"guarded_by": 1, "volatile_stores": 1}
+    assert got["languages_not_read"] == []
+
 def test_race_candidates_say_when_the_graph_has_no_language_they_read(tmp_path, monkeypatch):
     g = _race_graph()
     keep = {"py", "pyrun"}

@@ -291,7 +291,7 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   `cross_repo_edges` counts what crosses between them (`http_calls`, imports),
   and `graphlore_impact` follows a change into the repositories that call it.
   `graphlore_diff(repo="<repo>")` takes that repository's own refs.
-- **"Could this race?"** (Go, Java, C#, Rust) → `graphlore_race_candidates()`:
+- **"Could this race?"** (Go, Java, C#, Rust, C, C++) → `graphlore_race_candidates()`:
   state written somewhere, touched from a goroutine, thread, task or web
   handler, and not always under a lock, strongest first, each site with how
   it was reached (`via`). Leads, not findings: confirm with `go test -race`,

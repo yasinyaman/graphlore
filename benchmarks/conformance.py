@@ -15169,6 +15169,15 @@ case("cpp", "dot-member-write-writes-the-member-around-it", "writing a member th
      [("Req.set", "writes", "Req.uri")],
      source="ISO C++ [expr.ref]p6.2 (a non-static data member of an lvalue is an lvalue designating that subobject) and p2 (E1->E2 is (*E1).E2); clang SemaExprMember.cpp BuildMemberExpr")
 
+# Shown missing on C++ threads (`std::thread t(worker);`): the grammar reads a
+# function declared with a parameter of type `worker`.
+case("cpp", "declaration-with-a-function-argument-is-a-variable", "`T x(f);` where `f` names a function of the file and no type declares a variable `x` of type T, constructed with `f`",
+     "ISO C++ [dcl.ambig.res] (the ambiguity is a declaration of a function only where the parenthesized names can be type-ids)",
+     {"a.cpp": "struct Runner {\n    Runner(void (*f)());\n    void go();\n};\n\nvoid work() {}\n\n"
+               "void start() {\n    Runner r(work);\n    r.go();\n}\n"},
+     [("start", "calls", "Runner.go"), ("start", "indirect_call", "work")],
+     source="ISO C++ [dcl.ambig.res]p1 (a declaration that could be a function declaration with a parameter of type `work` is one only where `work` is a type); clang ParseDecl.cpp isCXXFunctionDeclarator, which asks Sema whether each name is a type")
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")

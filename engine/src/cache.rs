@@ -39,8 +39,10 @@ pub const CACHE_DIR: &str = "cache";
 /// keeps class-body C++ using-declarations; 45 reads a function under
 /// parentheses or a cast as that function, a Vue component as its `<script>`,
 /// and a request URL a local `const` holds (0.5.85); 46 keeps the
-/// fingerprints of the functions' bodies (0.5.86).
-pub const FORMAT: u32 = 47;
+/// fingerprints of the functions' bodies (0.5.86); 47 keeps the
+/// concurrency ranges; 48 reads them in C and C++ too, with the member
+/// around one written through `.` (0.5.87).
+pub const FORMAT: u32 = 48;
 pub const CACHE_FILE: &str = "graphlore-native.bin";
 /// A file modified this close to the cache being written may have changed
 /// again within the same timestamp: its content hash decides.
