@@ -30,6 +30,8 @@ graph.json analysis tools:
   - graphlore_bridges    : bridges and cut points: where the dependency graph
                            hangs by one link (files, directories or nodes)
   - graphlore_surprises  : unexpected cross-domain connections, shared state, co-change
+  - graphlore_race_candidates: state touched from another thread, written, and not
+                          always under a lock: data-race leads
   - graphlore_communities: Leiden community summaries
   - graphlore_search     : node name/label search
   - graphlore_neighbors  : 1-hop neighbors of a node
@@ -158,8 +160,10 @@ from .apis import (  # noqa: F401  (re-exported for the tools + tests)
     _stdlib_package,
 )
 from .graph import (  # noqa: F401  (re-exported for the tools + tests)
+    _ACCESS_KEYS,
     _CALL_RELATIONS,
     _CHARS_PER_TOKEN,
+    _CONCURRENCY_LANGUAGES,
     _CONTAINMENT_RELATIONS,
     _COUPLING_RELATIONS,
     _DOCUMENT_RELATIONS,
@@ -168,6 +172,8 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
     _PAYLOAD_ENVELOPE_CHARS,
+    _SHARED_NOTHING,
+    _SPAWN_RELATIONS,
     _STATE_KINDS,
     _STATE_RELATIONS,
     _Adj,
@@ -210,6 +216,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _load_graph,
     _module_import_adjacency,
     _name_index,
+    _native_concurrency,
     _native_routes,
     _node_file,
     _node_id,
@@ -218,6 +225,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _node_type,
     _nodes_edges,
     _out_dir,
+    _race_candidates,
     _rel,
     _relation_adjacency,
     _resolve_node,
@@ -3055,15 +3063,19 @@ def _impact_chokepoints(
     adj: dict[str, list[tuple[str, dict]]], recs: dict[str, tuple[int, str, dict | None]],
     root: str, seeds: Iterable[str], relations: frozenset[str] | None,
     exclude: frozenset[str], edge_ok: Callable[[dict], bool] | None,
+    stop: frozenset[str] = frozenset(),
 ) -> list[tuple[str, int]]:
     """The nodes of an impact walk every path from the start to many others
     passes through: ``(node, how many walked nodes it stands in front of)``,
     most first. The dominator tree of the walked nodes over the edges the walk
     may take (the same filters), rooted at the start; a seeded member is reached
-    from the start directly."""
+    from the start directly; a node the walk did not go on from (``stop``)
+    leads nowhere."""
     succ: dict[str, list[str]] = {nid: [] for nid in recs}
     succ[root] = [s for s in seeds if s in recs and s != root]
     for u in recs:
+        if u in stop and u != root:
+            continue
         for nb, e in adj.get(u, []):
             rel = _rel(e)
             if nb not in recs or nb == u or rel in exclude:
@@ -3990,6 +4002,139 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
     return _fmt(payload, as_json, _with_note("\n".join(text), view))
 
 
+# What `graphlore_race_candidates` says of every reply: what the rows are and
+# what they are not.
+# How race_candidates names the languages it reads.
+_RACE_LANGUAGE_NAMES = {"c": "C", "cpp": "C++", "csharp": "C#", "go": "Go", "java": "Java",
+                        "javascript": "JavaScript", "kotlin": "Kotlin", "php": "PHP",
+                        "python": "Python", "ruby": "Ruby", "rust": "Rust", "scala": "Scala",
+                        "swift": "Swift", "tsx": "TSX", "typescript": "TypeScript"}
+_RACE_NOTE = (
+    "Candidates from the syntax, not races found: a site is concurrent when it is "
+    "written in a spawned closure or its function runs on another thread (a spawned "
+    "function, a web handler, what they call within 4 hops); locked means every site "
+    "holds some lock, not the same one. Confirm with `go test -race`, ThreadSanitizer "
+    "or by reading the code."
+)
+
+
+@_tool(annotations=ToolAnnotations(title="Data-race candidates", read_only_hint=True))
+def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str = "") -> str:
+    """Data-race leads: state written somewhere and touched from another thread.
+
+    A row is a variable or field touched by code on another thread, written
+    somewhere and not always under a lock: ``why``, ``score`` / ``strength`` and
+    ``sites``, each definition touching it with ``access``, ``concurrent``
+    (goroutine / thread / task / request; ``via`` when reached through calls),
+    ``locked`` (also when every caller holds a lock) and ``unsafe``. State
+    declared with a mutex, atomic, channel, concurrent collection, once,
+    thread-local or actor, or ``@GuardedBy``, a coroutine's (asyncio), and
+    JavaScript / PHP state (no shared memory) are counted in ``left_out``.
+    Needs engine schema 8 or later. Leads to check, not findings.
+
+    Args:
+        limit: Rows listed, strongest first; ``total`` is how many there are.
+        scope: Part of the graph to read: path prefixes / globs, "!pattern",
+            "+tests", "+vendored", "all". Test code is left out by default.
+    """
+    graph = _load_graph()
+    if isinstance(graph, str):
+        return _err(graph, as_json)
+    all_nodes, all_edges = _nodes_edges(graph)
+    if not _native_concurrency(all_nodes):
+        return _err(
+            "This graph records no concurrency context: it was built before engine "
+            "schema 8. Rebuild it with graphlore_build, then ask again.",
+            as_json, code="rebuild")
+    view = _scope_view(all_nodes, all_edges, scope, as_json, default_tests=False)
+    if isinstance(view, str):
+        return view
+    labels = _display_labels(all_nodes)
+    rows, skipped = _race_candidates(view.nodes, view.edges)
+    shown = rows[:max(0, limit)]
+    out_rows = []
+    for r in shown:
+        sites = [{**x, "node": labels.get(x["node"], x["node"]),
+                  **({"via": {**x["via"], "entry": labels.get(x["via"]["entry"], x["via"]["entry"]),
+                              "by": labels.get(x["via"]["by"], x["via"]["by"])}}
+                     if "via" in x else {})}
+                 for x in r["sites"][:_STATE_NAMES_LISTED]]
+        row = {**r, "state": labels.get(r["state"], r["state"]), "sites": sites}
+        if len(r["sites"]) > len(sites):
+            row["sites_left_out"] = len(r["sites"]) - len(sites)
+        out_rows.append(row)
+    payload: dict[str, Any] = {
+        "candidates": out_rows, "total": len(rows),
+        "truncated": len(rows) > len(shown),
+        "left_out": skipped, "note": _RACE_NOTE, "scope": view.payload(),
+    }
+    # the state of languages whose concurrency is not read: never a candidate
+    unread = sorted({
+        str(n.get("language", "")) for n in view.nodes
+        if str(n.get("kind", "")).lower() in _STATE_KINDS and n.get("language")
+        and str(n.get("language", "")) not in _CONCURRENCY_LANGUAGES})
+    payload["languages_not_read"] = unread
+    read_names = ", ".join(_RACE_LANGUAGE_NAMES[k] for k in sorted(_CONCURRENCY_LANGUAGES))
+    state_langs = {str(n.get("language", "")) for n in view.nodes
+                   if str(n.get("kind", "")).lower() in _STATE_KINDS and n.get("language")}
+    if not rows and state_langs and state_langs <= _SHARED_NOTHING:
+        names = ", ".join(_RACE_LANGUAGE_NAMES[k] for k in sorted(state_langs))
+        text = [
+            f"No data-race candidates, and this graph could give none: its state is {names} "
+            "code, whose threads share no memory (a JavaScript worker has its own heap, "
+            "bar a SharedArrayBuffer; PHP shares nothing between requests and "
+            "ext-parallel copies what it hands a thread). Spawns and locks are still "
+            "on the graph's edges.",
+        ]
+        return _fmt(payload, as_json, _with_note("\n".join(text), view))
+    if not rows and unread and not any(
+            str(n.get("language", "")) in _CONCURRENCY_LANGUAGES for n in view.nodes):
+        text = [
+            "No data-race candidates, and this graph could give none: its code is in "
+            + ", ".join(unread) + ", and graphlore reads where code runs on another "
+            f"thread and under a lock only in {read_names}. This is no evidence that "
+            "the code has no race.",
+        ]
+        return _fmt(payload, as_json, _with_note("\n".join(text), view))
+    if not rows:
+        text = [
+            "No data-race candidates: no state is written and "
+            "touched from another thread without a lock everywhere"
+            + (f" ({', '.join(f'{n} {k}' for k, n in sorted(skipped.items()))} left out)"
+               if skipped else "") + ".",
+            _EMPTY_NOTE,
+        ]
+        return _fmt(payload, as_json, _with_note("\n".join(text), view))
+    text = [f"{len(rows)} data-race candidate(s), strongest first:"]
+    for r in out_rows:
+        text.append(f"  [{r['strength']} {r['score']}] {r['state']} ({r['kind']}, "
+                    f"{r['file']}:{r['line']}) — {'; '.join(r['why'])}")
+        for x in r["sites"]:
+            how = []
+            if x.get("concurrent"):
+                via = x.get("via")
+                how.append(x["concurrent"] + (
+                    "" if via is None
+                    else f" via {via['entry']}" if via["hops"]
+                    else f" from {via['by']}"))
+            if x.get("locked"):
+                how.append("locked")
+            if x.get("unsafe"):
+                how.append("unsafe")
+            text.append(f"      {x['access']:6} {x['node']}  {x['file']}"
+                        f"{':' + x['location'].lstrip('L') if x.get('location') else ''}"
+                        + (f"  [{', '.join(how)}]" if how else ""))
+        if r.get("sites_left_out"):
+            text.append(f"      … {r['sites_left_out']} more site(s)")
+    if skipped:
+        text.append("Left out: " + ", ".join(f"{n} {k}" for k, n in sorted(skipped.items())) + ".")
+    if unread:
+        text.append(f"Not read for concurrency: the state of {', '.join(unread)} code.")
+    text.append(_RACE_NOTE)
+    _cut_hint(payload, "Raise limit for more of the `total` candidates, or narrow with scope=.")
+    return _fmt(payload, as_json, _with_note("\n".join(text), view))
+
+
 @_tool(annotations=ToolAnnotations(title="Communities", read_only_hint=True))
 def graphlore_communities(limit: int = 30, members: int = 15, as_json: bool = False) -> str:
     """Summarize Leiden communities: size, name and their most connected members.
@@ -4819,16 +4964,33 @@ _IMPACT_CODE_RELATIONS = frozenset({
     # constant, a static property
     "dispatches_to", "references_constant", "uses_static_prop",
 }) | _HTTP_RELATIONS
+_DATAFLOW_NOTE = (
+    "Data flow by field and variable: a writer, what it writes, the code that reads it, "
+    "what that code writes, and on. Two objects of one type share a field's node, and a "
+    "value passed on through parameters, return values or locals is not followed: a "
+    "reader may hand it to its callers (graphlore_impact on the reader). An empty answer "
+    "means no read or write was indexed."
+)
+# A field or variable read (or, walking to the writers, written) by more
+# definitions than this is shared ground (C's `ngx_str_t.len`, a logger): a
+# data-flow walk lists it but goes no further, or one hop past it would be most
+# of the project. Measured on ten repositories, more than 50 is past the 99th
+# percentile everywhere and names only such fields.
+_DATAFLOW_HUB = 50
 IMPACT_RELATION_PRESETS: dict[str, frozenset[str] | None] = {
     "all": None,  # no filter — walk every edge type
     "code": _IMPACT_CODE_RELATIONS,
-    "calls": frozenset({"calls", "indirect_call", "dispatches_to"}),
+    # (a function run on another thread is called there: `spawns`)
+    "calls": frozenset({"calls", "indirect_call", "dispatches_to"}) | _SPAWN_RELATIONS,
     "imports": frozenset({"imports", "imports_from", "dynamic_import",
                           "re_exports", "requires"}),
     "types": frozenset({"inherits", "extends", "implements", "mixes_in",
                         "embeds", "uses"}),
     # a definition reading or writing a variable, field, constant or resource
     "state": _STATE_RELATIONS | {"written_by"} | _COUPLING_RELATIONS,
+    # where a written value goes: writer -> what it writes -> its readers ->
+    # what they write -> ... (no other writers, callers or containment)
+    "dataflow": frozenset({"reads", "written_by"}),
     # a handler, the routes it serves and the clients that request them
     "http": _HTTP_RELATIONS,
 }
@@ -4902,7 +5064,8 @@ def graphlore_impact(
         hops: How many dependency hops to walk out.
         budget_tokens: Approximate cap on the reply; rows past it are counted.
         relations: Edges that may be walked: presets "code" / "calls" /
-            "imports" / "types" / "state" / "http", or relation names
+            "imports" / "types" / "state" / "http" / "dataflow" (writer ->
+            what it writes -> its readers -> on), or relation names
             ("calls,inherits"); a class's members stay reachable. Empty walks
             all but the imports of the file or class that holds the node
             (counted in ``holder_importers_skipped``); "all" walks those too.
@@ -4923,7 +5086,10 @@ def graphlore_impact(
     if isinstance(nav, str):
         return nav
     view, resolved = nav
-    edges = _with_written_by(view.edges) if shared_state else view.edges
+    rel_filter = _impact_relations(relations)
+    # (the dataflow preset, named alone or in a list, walks writer -> state)
+    dataflow = "dataflow" in {p.strip() for p in relations.lower().replace(" ", ",").split(",")}
+    edges = _with_written_by(view.edges) if shared_state or dataflow else view.edges
     direction = direction.strip().lower()
     if direction not in ("dependents", "dependencies", "both"):
         return _err(
@@ -4931,7 +5097,6 @@ def graphlore_impact(
             "'dependencies' (what this node references), or 'both'.",
             as_json,
         )
-    rel_filter = _impact_relations(relations)
     labels = _display_labels(nodes)
     byid = {_node_id(n): n for n in nodes}
     sid = _node_id(start)
@@ -4982,17 +5147,41 @@ def graphlore_impact(
         return not (_rel(e) in _IMPORT_RELATIONS and str(_edge_ends(e)[1]) in holders)
 
     rev_ok = up_ok if holders else edge_ok
+    # A data-flow walk does not go on from a field most of the project shares
+    # (_DATAFLOW_HUB): {state: (how many it leads to, "readers" / "writers")}.
+    hubs: dict[str, tuple[int, str]] = {}
+
+    def _expand(adj: dict[str, list[tuple[str, dict]]], word: str):
+        if not dataflow:
+            return None
+        fanout: dict[str, int] = {}
+
+        def ok(nid: str) -> bool:
+            n = byid.get(nid)
+            if n is None or not _is_state_node(n):
+                return True
+            if nid not in fanout:
+                fanout[nid] = len({
+                    nb for nb, e in adj.get(nid, ())
+                    if _rel(e) not in skip and (rel_filter is None or _rel(e) in rel_filter)})
+            if fanout[nid] > _DATAFLOW_HUB:
+                hubs.setdefault(nid, (fanout[nid], word))
+                return False
+            return True
+        return ok
+
+    up_x, down_x = _expand(reverse, "readers"), _expand(forward, "writers")
     if direction == "dependents":
-        recs = _hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok)
-        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok)
+        recs = _hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok, up_x)
+        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok, up_x)
     elif direction == "dependencies":
-        recs = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok)
-        beyond_hops = _beyond_hops(forward, recs, hops, rel_filter, skip, edge_ok)
+        recs = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok, down_x)
+        beyond_hops = _beyond_hops(forward, recs, hops, rel_filter, skip, edge_ok, down_x)
     else:
-        recs = dict(_hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok))
-        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok)
-        both = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok)
-        beyond_hops += _beyond_hops(forward, both, hops, rel_filter, skip, edge_ok)
+        recs = dict(_hop_records(reverse, sid, hops, rel_filter, seeds, skip, rev_ok, up_x))
+        beyond_hops = _beyond_hops(reverse, recs, hops, rel_filter, skip, rev_ok, up_x)
+        both = _hop_records(forward, sid, hops, rel_filter, seeds, skip, edge_ok, down_x)
+        beyond_hops += _beyond_hops(forward, both, hops, rel_filter, skip, edge_ok, down_x)
         for nid, r in both.items():
             if nid not in recs or r[0] < recs[nid][0]:
                 recs[nid] = r  # nearest hop in either direction
@@ -5052,7 +5241,8 @@ def graphlore_impact(
     if direction != "both":
         chokepoints = _impact_chokepoints(
             reverse if direction == "dependents" else forward, recs, sid, seeds,
-            rel_filter, skip, rev_ok if direction == "dependents" else edge_ok)
+            rel_filter, skip, rev_ok if direction == "dependents" else edge_ok,
+            frozenset(hubs))
     def _in_test(nid: str) -> bool:
         n = byid.get(nid)
         return n is not None and _is_test_node(n)
@@ -5090,6 +5280,14 @@ def graphlore_impact(
             item["confidence"] = str(e["confidence"]).upper()
         if e.get("resolved_by"):
             item["resolved_by"] = e["resolved_by"]
+        if rel in _STATE_RELATIONS or rel == "written_by":
+            # how the state is touched there, and on what thread / lock
+            access = e.get("access") or (e.get("context") if rel in _STATE_RELATIONS else "")
+            if access:
+                item["access"] = str(access)
+            for k in _ACCESS_KEYS:
+                if e.get(k):
+                    item[k] = e[k]
         sf, sl = str(e.get("source_file") or ""), str(e.get("source_location") or "")
         if sf and sl:
             # Where the graph recorded the reference itself.
@@ -5140,6 +5338,17 @@ def graphlore_impact(
     }
     if matched:
         payload["matched"] = matched
+    if dataflow:
+        payload["dataflow_note"] = _DATAFLOW_NOTE
+    # the shared fields the walk stopped at (one at the last hop would not have
+    # been walked on from anyway)
+    hub_rows = sorted(
+        ((nid, n, word) for nid, (n, word) in hubs.items()
+         if nid in recs and recs[nid][0] < hops),
+        key=lambda h: (-h[1], labels.get(h[0], h[0])))
+    if dataflow:
+        payload["not_walked_past"] = [
+            {"node": labels.get(nid, nid), word: n} for nid, n, word in hub_rows]
     if chokepoints is not None:
         payload["chokepoints"] = [
             {"node": labels.get(nid, nid), "shields": n} for nid, n in chokepoints[:_CHOKEPOINTS]]
@@ -5149,6 +5358,10 @@ def graphlore_impact(
         ("Raise budget_tokens or narrow with relations=/scope= for the rows not "
          "shown. " if truncated else "")
         + (f"hops={hops + 1} would add {beyond_hops} node(s). " if beyond_hops else "")
+        + (f"{len(hub_rows)} field(s) or variable(s) most of the project shares were "
+           f"not walked past ({labels.get(hub_rows[0][0], hub_rows[0][0])} first): "
+           "graphlore_impact on one, with relations='dataflow', walks it. "
+           if hub_rows else "")
         + (f"shared_state=True follows the {state_skipped} variable(s)/field(s) "
            "passed by to the code that reads or writes them. " if state_skipped else "")
         + (f"{holder_importers} file(s) import the file or class that holds "
@@ -5199,13 +5412,13 @@ def graphlore_impact(
                else "")
         )
     verb = {
-        "dependents": "depend on",
-        "dependencies": "are used by",
+        "dependents": "take data from" if dataflow else "depend on",
+        "dependencies": "give data to" if dataflow else "are used by",
         "both": "are connected to",
     }[direction]
     nothing = {
-        "dependents": "depends on",
-        "dependencies": "is used by",
+        "dependents": "takes data from" if dataflow else "depends on",
+        "dependencies": "gives data to" if dataflow else "is used by",
         "both": "is connected to",
     }[direction]
     rel_note = f", relations={relations.strip().lower()}" if rel_filter is not None else ""
@@ -5234,7 +5447,12 @@ def graphlore_impact(
             row += ")"
             if it.get("relation"):
                 inferred = it.get("confidence") in ("INFERRED", "AMBIGUOUS")
-                row += f"  [{it['relation']}{', inferred' if inferred else ''}]"
+                marks = ([it["access"]] if it.get("access")
+                         and it["access"] not in ("read", "property_read") else [])
+                marks += [str(it["concurrent"])] if it.get("concurrent") else []
+                marks += [k for k in ("locked", "unsafe", "fresh") if it.get(k)]
+                marks += ["inferred"] if inferred else []
+                row += f"  [{', '.join([it['relation'], *marks])}]"
             if it.get("site"):
                 # 'def:' marks the fallback so a definition can't be misread as a
                 # recorded reference site.
@@ -5242,6 +5460,18 @@ def graphlore_impact(
                 row += f"  {prefix}{it['site']}"
             rows.append(row)
         text = "\n".join([head] + rows)
+    if hub_rows:
+        shown_hubs = hub_rows[:_STATE_NAMES_LISTED]
+        rationale_note += "\n" + _tool_hint("graphlore_impact", (
+            f"Not walked past, each touched by more than {_DATAFLOW_HUB} definitions "
+            "(a field most of the project shares, where one more hop would list most "
+            "of it): "
+            + ", ".join(f"{labels.get(nid, nid)} ({n} {word})" for nid, n, word in shown_hubs)
+            + (f", +{len(hub_rows) - len(shown_hubs)} more" if len(hub_rows) > len(shown_hubs)
+               else "")
+            + ". graphlore_impact on one of them, with relations='dataflow', walks it."))
+    if dataflow:
+        rationale_note += "\n" + _DATAFLOW_NOTE
     return _fmt(payload, as_json, _with_note(text + rationale_note, view))
 
 

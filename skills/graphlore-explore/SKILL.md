@@ -259,6 +259,15 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   variables, files or tables it writes (`state_nodes_skipped` says when that
   matters), and `graphlore_node_details("<node>")` lists them under
   `shared_with`.
+- **"Where does a value written here end up?"** →
+  `graphlore_impact("<node>", relations="dataflow")`: the variables, fields,
+  files or tables it writes, the code that reads them, what that code writes,
+  and on, each row with its `access` (and `concurrent` / `locked` / `fresh` on
+  a native graph); `direction="dependencies"` gives where what it reads comes
+  from. By field, not by object, and not through parameters or return values:
+  a reader may pass the value to its callers (`graphlore_impact("<reader>")`).
+  A field most of the project reads (a string's length, a logger) is listed
+  but not walked past (`not_walked_past`); start from it to walk it.
 - **"Who calls this endpoint?"** → `graphlore_routes(pattern="/users")`
   gives each route's full path, handler and `callers` (the frontend or client
   code whose requests reach it), and `graphlore_impact("<handler>")` walks from
@@ -285,6 +294,15 @@ many): list its members with `graphlore_skeleton` and fetch the one you need.
   `cross_repo_edges` counts what crosses between them (`http_calls`, imports),
   and `graphlore_impact` follows a change into the repositories that call it.
   `graphlore_diff(repo="<repo>")` takes that repository's own refs.
+- **"Could this race?"** (every language read; JavaScript and PHP share no memory) → `graphlore_race_candidates()`:
+  state written somewhere, touched from a goroutine, thread, task or web
+  handler, and not always under a lock, strongest first, each site with how
+  it was reached (`via`); a lock held by every caller counts (`caller_locked`),
+  and a builder's fields, set only on a builder just made, do not (`confined`).
+  Leads, not findings: confirm with `go test -race`,
+  ThreadSanitizer or by reading. `graphlore_neighbors("<state>")` shows its
+  `reads` / `writes` edges with their `concurrent`, `locked`, `unsafe` and
+  `fresh` keys.
 - **Hunting duplication** → `graphlore_same_names()` and the `identical_bodies`
   tier of `graphlore_duplication_scan()` first (both exact, no model), then the
   scan's similarity `pairs` — definitions that are similar but structurally

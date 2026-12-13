@@ -155,6 +155,17 @@ def _graph_meta(nodes: list) -> dict[str, Any]:
     return entry[1] if entry is not None and entry[0] is nodes else {}
 
 
+def _native_concurrency(nodes: list) -> bool:
+    """Whether the native engine wrote this graph's concurrency context (schema
+    8 on): `concurrent` / `locked` / `unsafe` on `reads` / `writes` edges,
+    `sync` / `guarded_by` on state nodes, `spawns` edges."""
+    meta = _graph_meta(nodes)
+    try:
+        return meta.get("engine") == "graphlore" and int(meta.get("schema_version", 0)) >= 8
+    except (TypeError, ValueError):
+        return False
+
+
 def _native_routes(nodes: list) -> bool:
     """Whether the native engine wrote this graph's routes (schema 5 on): route
     nodes with their full paths, `handles` and `http_calls` edges."""
@@ -588,11 +599,17 @@ _COUPLING_RELATIONS = frozenset({"couples_with"})
 # heading a Markdown or reStructuredText document names it under to the one
 # definition the name means. The document describes the code; it is no part of it.
 _DOCUMENT_RELATIONS = frozenset({"documents"})
+# A definition running a function on another thread, goroutine or task (the
+# native engine, schema 8 on): `spawns` beside the call or the function value
+# that hands it over (`go worker()`, `thread::spawn(worker)`, `Task.Run(Work)`),
+# so it repeats a dependency the graph already counts.
+_SPAWN_RELATIONS = frozenset({"spawns"})
 # Edges that say nothing about one piece of code depending on another: structural
 # containment, a docstring/comment node or a document pointing at the code it
-# describes, and the pairs derived from shared state.
+# describes, the pairs derived from shared state and the spawns beside a call.
 _NON_DEPENDENCY_RELATIONS = (
     _CONTAINMENT_RELATIONS | {"rationale_for"} | _DOCUMENT_RELATIONS | _COUPLING_RELATIONS
+    | _SPAWN_RELATIONS
 )
 # A definition reading or writing a variable, a field, a constant or a resource
 # (the native engine). Two definitions touching one such node affect each other
@@ -624,12 +641,17 @@ def _is_route_node(n: dict) -> bool:
 
 
 _SHARED_STATE_CACHE: dict[int, tuple[list[dict], list[dict]]] = {}
+# What the native engine says of a state access's site (schema 8): run on
+# another thread, under a lock, in unsafe code, through a fresh object.
+_ACCESS_KEYS = ("concurrent", "locked", "unsafe", "fresh")
 
 
 def _with_written_by(edges: list[dict]) -> list[dict]:
     """``edges`` plus, for each ``writes`` edge W → R, a ``written_by`` edge
     R → W, so a walk can go from a writer through what it writes to its
-    readers. Cached on the identity of ``edges``, like the adjacency."""
+    readers. It keeps the write's ``context`` as ``access`` and the engine's
+    concurrency keys (``concurrent``, ``locked``, ``unsafe``, ``fresh``).
+    Cached on the identity of ``edges``, like the adjacency."""
     cached = _SHARED_STATE_CACHE.get(id(edges))
     if cached is not None and cached[0] is edges:
         return cached[1]
@@ -637,13 +659,340 @@ def _with_written_by(edges: list[dict]) -> list[dict]:
     for e in edges:
         if _rel(e) == "writes":
             s, t = _edge_ends(e)
-            v = {k: e[k] for k in ("confidence", "source_file", "source_location") if k in e}
+            v = {k: e[k] for k in ("confidence", "source_file", "source_location",
+                                   *_ACCESS_KEYS) if k in e}
+            if e.get("context"):
+                v["access"] = e["context"]
             out.append({"source": t, "target": s, "relation": "written_by",
                         "context": "shared_state", **v})
     if len(_SHARED_STATE_CACHE) >= 4:
         _SHARED_STATE_CACHE.pop(next(iter(_SHARED_STATE_CACHE)), None)
     _SHARED_STATE_CACHE[id(edges)] = (edges, out)
     return out
+
+
+# --- concurrency -------------------------------------------------------------
+
+# The languages whose concurrency the native engine reads (`engine/src/concurrency.rs`).
+_CONCURRENCY_LANGUAGES = frozenset({
+    "python", "javascript", "typescript", "tsx", "go", "java", "kotlin", "scala", "csharp",
+    "rust", "swift", "c", "cpp", "ruby", "php"})
+# Languages whose threads share no memory: a JavaScript worker has its own
+# heap (bar a SharedArrayBuffer), PHP serves each request with nothing shared
+# and ext-parallel copies what it hands a thread. Their spawns and locks are
+# read; their state is never a race candidate.
+_SHARED_NOTHING = frozenset({"javascript", "typescript", "tsx", "php"})
+# Where `volatile` makes a store visible to other threads (in C and C++ it
+# does not: it is no synchronization there).
+_VOLATILE_SYNCS = frozenset({"java", "csharp", "kotlin", "scala"})
+# The call relation the native engine marks `locked` when every site of it
+# holds a lock (`engine/src/resolve/mod.rs`); a function value handed on
+# (`indirect_call`) can be called anywhere.
+_LOCKED_CALL_RELATIONS = frozenset({"calls"})
+# How far calls are followed from a function that runs on another thread
+# (a spawned function, a web route's handler) to the code it runs there.
+_RACE_HOPS = 4
+
+
+def _concurrent_defs(
+    byid: dict[str, dict], edges: list[dict],
+) -> dict[str, dict[str, Any]]:
+    """Each definition that runs on another thread, goroutine or task, with how:
+    a `spawns` edge's target, a web route's handler (a server runs each request
+    on its own), and what those call within `_RACE_HOPS` hops (calls, function
+    values, dispatch). Value: `{"entry", "ctx", "by", "hops"}`, the nearest, a
+    thread before a coroutine (which shares its thread with the others)."""
+    entries: dict[str, dict[str, Any]] = {}
+    for e in edges:
+        rel = _rel(e)
+        s, t = _edge_ends(e)
+        n = byid.get(t)
+        if n is None or not _node_file(n):
+            continue
+        if rel in _SPAWN_RELATIONS:
+            entries.setdefault(t, {"entry": t, "ctx": e.get("context") or "thread",
+                                   "by": s, "hops": 0})
+        elif rel == "handles" and str(n.get("language", "")) in (
+                _CONCURRENCY_LANGUAGES - _SHARED_NOTHING):
+            entries.setdefault(t, {"entry": t, "ctx": "request", "by": s, "hops": 0})
+    if not entries:
+        return {}
+    adj = _relation_adjacency(edges, _CALL_RELATIONS | _DISPATCH_RELATIONS | _SPAWN_RELATIONS)
+    out: dict[str, dict[str, Any]] = {}
+    for start in sorted(entries):
+        how = entries[start]
+        for node, hops in _hop_distances(adj, start, _RACE_HOPS).items():
+            got = out.get(node)
+            if got is None or ((how["ctx"] == "coroutine", hops)
+                               < (got["ctx"] == "coroutine", got["hops"])):
+                out[node] = {**how, "hops": hops}
+    return out
+
+
+def _caller_locked(byid: dict[str, dict], edges: list[dict]) -> set[str]:
+    """The definitions every caller of which holds a lock: called at least
+    once from production code, and every such call `locked` (the engine's key)
+    or made by a definition that is itself held. One that serves a route, is
+    handed on as a function value or is dispatched to is never held; one
+    handed to a spawn has a call edge the engine leaves unlocked. A caller
+    outside the project is not seen: a public method may be called with no
+    lock."""
+    callers: dict[str, list[tuple[str, bool]]] = {}
+    free: set[str] = set()
+    for e in edges:
+        rel = _rel(e)
+        s, t = _edge_ends(e)
+        if rel in _LOCKED_CALL_RELATIONS:
+            n = byid.get(s)
+            if n is not None and not _in_test_code(n):
+                callers.setdefault(t, []).append((s, bool(e.get("locked"))))
+        elif rel in _CALL_RELATIONS or rel in _DISPATCH_RELATIONS or rel == "handles":
+            free.add(t)
+    held: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for t, cs in callers.items():
+            if t in held or t in free:
+                continue
+            if all(locked or s in held for s, locked in cs if s != t):
+                if any(s != t for s, _l in cs):
+                    held.add(t)
+                    changed = True
+    return held
+
+
+def _owners(edges: list[dict]) -> dict[str, str]:
+    """Each definition's container (its class, its file), by containment."""
+    owner: dict[str, str] = {}
+    for e in edges:
+        if _rel(e) in _CONTAINMENT_RELATIONS:
+            s, t = _edge_ends(e)
+            owner.setdefault(t, s)
+    return owner
+
+
+def _confined(byid: dict[str, dict], edges: list[dict]) -> dict[str, str]:
+    """The methods only ever called on an object no other thread sees yet,
+    each with the class it is a member of: called at least once from
+    production code, and every such call on an object made just before it
+    (`receiver: "new"`, the engine's key: `Builder().parse(s)`, a chain on one,
+    a fresh local, what a factory makes) or on the caller's own object
+    (`receiver: "self"`) from a method that is itself confined. One that
+    serves a route, is handed on as a function value or is dispatched to
+    never is. A caller outside the project is not seen, nor a method that
+    hands its own object on (`registry.add(this)`)."""
+    owner = _owners(edges)
+    callers: dict[str, list[tuple[str, str]]] = {}
+    free: set[str] = set()
+    for e in edges:
+        rel = _rel(e)
+        s, t = _edge_ends(e)
+        if rel in _LOCKED_CALL_RELATIONS:
+            n = byid.get(s)
+            if n is not None and not _in_test_code(n):
+                callers.setdefault(t, []).append((s, str(e.get("receiver", ""))))
+        elif rel in _CALL_RELATIONS or rel in _DISPATCH_RELATIONS or rel == "handles":
+            free.add(t)
+    confined: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for t, cs in callers.items():
+            if t in confined or t in free or t not in owner:
+                continue
+            others = [(s, r) for s, r in cs if s != t]
+            if others and all(r == "new" or (r == "self" and s in confined) for s, r in others):
+                confined.add(t)
+                changed = True
+    return {m: owner[m] for m in confined}
+
+
+def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], dict[str, int]]:
+    """State that code on another thread touches, written somewhere, and not
+    always under a lock: candidates to read for a data race, strongest first.
+
+    A state node is a candidate when (1) some definition writes it, (2) some
+    access is concurrent: the site runs in a spawned closure (`concurrent` on
+    the edge), or its definition runs on another thread (`_concurrent_defs`);
+    a coroutine (`coroutine`: asyncio, trio, a Swoole coroutine) shares its
+    thread with the others and is no such access, (3) not every access holds a lock
+    (`locked` on every edge: Eraser's lockset, as one boolean) and (4) its
+    declaration does not synchronize it (`sync`: a mutex, an atomic, a
+    channel, a concurrent collection, a once, a thread-local) nor name its
+    guard (`guarded_by`). A `volatile` state counts only when a write is more
+    than a plain store (`x++`, `x += 1`); a Rust state only when a write is
+    unsafe code (the borrow checker rules out the rest). JavaScript /
+    TypeScript and PHP state never is: their threads share no memory. A write through a
+    local holding an object made in its function and handed nowhere yet
+    (`fresh`) touches nothing shared and is not counted, nor is a field's
+    access by a method of its class only ever called on such an object
+    (`_confined`: builders). A field touched by
+    one definition alone counts only when that definition runs beside
+    itself (a spawned closure's site, a request handler). A site in a
+    definition every caller of which holds a lock (`_caller_locked`) holds
+    it too, unless it is in a closure spawned there. Test code is left
+    out unless the state is test code. Returns the rows and why the rest were
+    left out (counts)."""
+    byid = {_node_id(n): n for n in nodes}
+    conc = _concurrent_defs(byid, edges)
+    held = _caller_locked(byid, edges)
+    confined = _confined(byid, edges)
+    owner = _owners(edges)
+
+    def locked(u: tuple[str, str, dict]) -> bool:
+        # (a lock a caller holds does not hold in a closure spawned here)
+        return bool(u[2].get("locked")) or (u[0] in held and not u[2].get("concurrent"))
+
+    touching: dict[str, list[tuple[str, str, dict]]] = {}
+    for e in edges:
+        rel = _rel(e)
+        if rel not in _STATE_RELATIONS:
+            continue
+        s, t = _edge_ends(e)
+        touching.setdefault(t, []).append((s, rel, e))
+    skipped: dict[str, int] = {}
+
+    def skip(why: str) -> None:
+        skipped[why] = skipped.get(why, 0) + 1
+
+    rows: list[dict] = []
+    for sid in sorted(touching):
+        state = byid.get(sid)
+        if state is None or str(state.get("kind", "")).lower() not in _STATE_KINDS:
+            continue
+        lang = str(state.get("language", ""))
+        if lang not in _CONCURRENCY_LANGUAGES:
+            continue
+        test_state = _in_test_code(state)
+        every = [(d, rel, e) for d, rel, e in touching[sid]
+                 if d in byid and _node_file(byid[d])
+                 and (test_state or not _in_test_code(byid[d]))]
+
+        def concurrent(u: tuple[str, str, dict]) -> bool:
+            # on another thread: a coroutine (asyncio, a Swoole coroutine)
+            # shares its thread with every other, and is interleaved only
+            # where it waits
+            site = u[2].get("concurrent")
+            how = conc.get(u[0], {}).get("ctx")
+            return (bool(site) and site != "coroutine") or (how is not None and how != "coroutine")
+
+        def cooperative(u: tuple[str, str, dict]) -> bool:
+            return bool(u[2].get("concurrent")) or u[0] in conc
+
+        def counts(us: list[tuple[str, str, dict]], on=concurrent) -> bool:
+            return any(u[1] == "writes" for u in us) and any(on(u) for u in us)
+
+        # a write through a local that holds an object made there and handed
+        # nowhere yet (`fresh`) touches what no other thread sees, and so does
+        # a method only ever called on such an object (`_confined`), on its
+        # own class's field
+        shared = [u for u in every if not (u[1] == "writes" and u[2].get("fresh"))]
+        home = owner.get(sid)
+        uses = [u for u in shared if home is None or confined.get(u[0]) != home]
+        if not counts(uses):
+            if counts(uses, cooperative):
+                skip("cooperative")
+            elif counts(shared):
+                skip("confined")
+            elif counts(every):
+                skip("fresh_writes")
+            continue
+        if lang in _SHARED_NOTHING:
+            skip("shared_nothing")
+            continue
+        writes = [u for u in uses if u[1] == "writes"]
+        hot = [u for u in uses if concurrent(u)]
+        sync = state.get("sync")
+        if state.get("guarded_by"):
+            skip("guarded_by")
+            continue
+        if sync and sync != "volatile":
+            skip(f"sync:{sync}")
+            continue
+        if sync == "volatile" and lang in _VOLATILE_SYNCS and all(
+                str(w[2].get("context", "")) == "assign" for w in writes):
+            skip("volatile_stores")
+            continue
+        if lang == "rust" and not any(w[2].get("unsafe") for w in writes):
+            skip("rust_safe")
+            continue
+        unlocked = [u for u in uses if not locked(u)]
+        if not unlocked:
+            skip("all_locked" if all(u[2].get("locked") for u in uses) else "caller_locked")
+            continue
+        kind = str(state.get("kind", "")).lower()
+        # A race takes two accesses at once. One definition alone is that only
+        # when it runs beside itself on the same storage: a package / static
+        # variable, a site in a spawned closure, a handler serving requests.
+        # One method on its own object's field (a callback's flag) is not.
+        if (len({d for d, _r, _e in uses}) == 1 and kind != "variable"
+                and not any(u[2].get("concurrent")
+                            or conc.get(u[0], {}).get("ctx") == "request" for u in uses)):
+            skip("one_toucher")
+            continue
+        hot_writes = [u for u in hot if u[1] == "writes" and not locked(u)]
+        files = {_node_file(byid[d]) for d, _r, _e in uses}
+        score = 0
+        why: list[str] = []
+        if hot_writes:
+            score += 3
+            why.append("written on another thread without a lock")
+        else:
+            why.append("read on another thread, written elsewhere, not always under a lock")
+        if any(u[2].get("concurrent") for u in hot):
+            score += 1
+            why.append("a site is in a spawned closure")
+        if kind == "variable":
+            score += 2
+            why.append("a module / package / static variable")
+        if len(files) > 1:
+            score += 1
+            why.append(f"touched from {len(files)} files")
+        if any(locked(u) for u in uses):
+            score += 1
+            why.append("locked at some sites and not at others")
+
+        def site(u: tuple[str, str, dict]) -> dict[str, Any]:
+            d, rel, e = u
+            how = conc.get(d)
+            row: dict[str, Any] = {
+                "node": d, "access": rel, "context": e.get("context", ""),
+                "file": e.get("source_file") or _node_file(byid[d]),
+                "line": _node_line(byid[d]),
+                "location": e.get("source_location", ""),
+                "locked": locked(u),
+            }
+            if locked(u) and not e.get("locked"):
+                row["caller_locked"] = True
+            if e.get("concurrent"):
+                row["concurrent"] = e["concurrent"]
+            elif how is not None:
+                row["concurrent"] = how["ctx"]
+                row["via"] = {"entry": how["entry"], "by": how["by"], "hops": how["hops"]}
+            if e.get("unsafe"):
+                row["unsafe"] = True
+            return row
+
+        ordered = sorted(uses, key=lambda u: (
+            not concurrent(u), u[1] != "writes", locked(u), u[0]))
+        rows.append({
+            "state": sid, "kind": kind, "language": lang,
+            "file": _node_file(state), "line": _node_line(state),
+            **({"sync": sync} if sync else {}),
+            "score": score,
+            "strength": "strong" if score >= 5 else "medium" if score >= 3 else "weak",
+            "why": why,
+            "writers": len({d for d, _r, _e in writes}),
+            "readers": len({d for d, r, _e in uses if r == "reads"}),
+            "concurrent_sites": len(hot),
+            "unlocked_sites": len(unlocked),
+            "sites": [site(u) for u in ordered],
+        })
+    rows.sort(key=lambda r: (-r["score"], r["file"], str(r["line"]), r["state"]))
+    return rows, skipped
+
+
 _FILE_KEYS = ("file", "path", "source_file")
 
 
@@ -2019,6 +2368,7 @@ def _hop_records(
     seeds: Iterable[str] = (),
     exclude: frozenset[str] = frozenset(),
     edge_ok: Callable[[dict], bool] | None = None,
+    expand: Callable[[str], bool] | None = None,
 ) -> dict[str, tuple[int, str, dict | None]]:
     """Like :func:`_hop_distances`, but records HOW each node was reached.
 
@@ -2029,7 +2379,9 @@ def _hop_records(
     containment edges are filtered out); they carry ``None`` as their edge so
     callers can tell them from real hits. ``exclude`` names relations never
     walked, whatever ``relations`` says; ``edge_ok`` rejects single edges (an
-    inferred one, under a strict walk).
+    inferred one, under a strict walk); ``expand`` says whether a node reached
+    (never the start or a seed) is walked on from: one it refuses is listed
+    and goes no further.
     """
     out: dict[str, tuple[int, str, dict | None]] = {start_id: (0, "", None)}
     frontier = deque([(start_id, 0)])
@@ -2040,6 +2392,8 @@ def _hop_records(
     while frontier:
         cur, d = frontier.popleft()
         if d >= max_hops:
+            continue
+        if expand is not None and out[cur][2] is not None and not expand(cur):
             continue
         for nb, e in adj.get(cur, []):
             rel = _rel(e)
@@ -2061,13 +2415,16 @@ def _beyond_hops(
     relations: frozenset[str] | None = None,
     exclude: frozenset[str] = frozenset(),
     edge_ok: Callable[[dict], bool] | None = None,
+    expand: Callable[[str], bool] | None = None,
 ) -> int:
     """How many nodes one more hop past ``max_hops`` would add to ``recs`` (a
     :func:`_hop_records` result walked with the same filters). Zero means the
     walk reached everything it could: the hop limit cut nothing off."""
     more: set[str] = set()
-    for nid, (d, _via, _edge) in recs.items():
+    for nid, (d, _via, edge) in recs.items():
         if d != max_hops:
+            continue
+        if expand is not None and edge is not None and not expand(nid):
             continue
         for nb, e in adj.get(nid, []):
             rel = _rel(e)

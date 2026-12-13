@@ -1,6 +1,6 @@
 {
- "passed": 3189,
- "total": 3598,
+ "passed": 3204,
+ "total": 3613,
  "cases": [
   {
    "id": "python/module-function",
@@ -1557,6 +1557,12 @@
    "unwanted": []
   },
   {
+   "id": "java/name-argument-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
    "id": "java/overload-by-type",
    "ok": true,
    "missing": [],
@@ -1720,6 +1726,12 @@
   },
   {
    "id": "kotlin/function-reference",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/name-argument-is-a-property",
    "ok": true,
    "missing": [],
    "unwanted": []
@@ -24708,6 +24720,84 @@
   },
   {
    "id": "javascript/vue-component-import",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/untagged-typedef-struct-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/untagged-typedef-union-member",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "c/dot-member-write-writes-the-member-around-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/dot-member-write-writes-the-member-around-it",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "cpp/declaration-with-a-function-argument-is-a-variable",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-an-implicit-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-an-explicit-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "python/field-declared-with-a-type-statement-alias",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "kotlin/member-written-through-a-chain-of-properties",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "go/member-of-a-value-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "csharp/member-of-a-struct-field-writes-the-field",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "swift/member-of-a-struct-property-writes-the-property",
+   "ok": true,
+   "missing": [],
+   "unwanted": []
+  },
+  {
+   "id": "rust/member-of-an-owned-field-writes-the-field",
    "ok": true,
    "missing": [],
    "unwanted": []

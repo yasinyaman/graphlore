@@ -87,6 +87,97 @@ All notable changes to this project are documented here. The format is based on
 - **`examples/ci/gitlab-ci.yml` and `examples/ci/gitea-workflow.yml`**: a
   review note and a Code Quality report on GitLab, the Action on Gitea and
   Forgejo.
+- **Concurrency context in every language the engine reads** (native engine
+  0.5.87): Python, Kotlin, Scala, Swift, Ruby, JavaScript / TypeScript and
+  PHP join Go, Java, C#, Rust, C and C++. Threads, tasks and locks written as
+  library calls handed a closure (`threading.Thread(target=f)`, `with lock:`,
+  `thread { … }`, `lock.withLock { … }`, `Future { … }`, `synchronized { … }`,
+  `queue.async { … }`, `Task { … }`, `defer { lock.unlock() }`,
+  `Thread.new { … }`, `m.synchronize { … }`, `$runtime->run(fn)`) give
+  `spawns` edges and `concurrent` / `locked` keys, and their synchronizing
+  types `sync`; a Swift actor's property is `sync: actor`. An asyncio, trio
+  or anyio task and a Swoole coroutine are a new context, `coroutine`, which
+  `graphlore_race_candidates` does not count as another thread
+  (`cooperative`); JavaScript and PHP threads share no memory, so their state
+  is never a candidate (`shared_nothing`), and the reply says so. Kotlin and
+  Scala `volatile` counts as Java's does. On okhttp, puma and Alamofire, 20,
+  55 and 19 candidates; `languages_not_read` is now empty for every language
+  the engine parses.
+- **Concurrency context on shared state, in Go, Java, C# and Rust (native
+  engine 0.5.87, graph schema 8).** The engine reads off the syntax where code
+  runs on another goroutine, thread or task (`go func(){…}()`, `go worker()`,
+  `new Thread(…)`, an executor's `submit` / `execute`, `CompletableFuture.runAsync`,
+  `Task.Run`, `Task.Factory.StartNew`, `Parallel.*`, `ThreadPool.QueueUserWorkItem`,
+  `thread::spawn`, `tokio::spawn`, `spawn_blocking`, a scope's `s.spawn`), where
+  a lock is held (`mu.Lock()` … `mu.Unlock()` or to the block's end after
+  `defer`, `synchronized`, `lock`, `l.lock()` … `l.unlock()` with
+  try/finally, `[MethodImpl(MethodImplOptions.Synchronized)]`, a Rust guard
+  from `.lock()` / `.write()` / `.read()` to its block's end or `drop`) and
+  what is unsafe code (C# and Rust). A `reads` / `writes` edge says so in extra
+  keys, only when set: `concurrent` (`goroutine` / `thread` / `task`) when a
+  site runs in a spawned closure, `locked` when every site holds a lock (the
+  lockset of Eraser, as one boolean), `unsafe` when a site is unsafe code,
+  `fresh` when every site writes through a local that holds an object made
+  in its function and handed nowhere yet (`h := new(Host); h.Port = 1`). A
+  function handed to a spawn, or called in a spawned closure, gets a
+  `spawns` edge beside the call
+  (`context` = what runs it; community detection does not read it, and
+  `graphlore_impact(relations="calls")` walks it). A state node declared with
+  a type that synchronizes itself says so in `sync` (`mutex`, `atomic`,
+  `channel`, `concurrent`, `once`, `thread_local`, `volatile`), and Java's
+  `@GuardedBy("x")` in `guarded_by`. Edges and nodes of code with none of this
+  are written byte for byte as before. `engine.SUPPORTED_SCHEMAS` reads 8.
+- **`graphlore_race_candidates`**, the 34th tool (in `full`, not `lean`):
+  the state of those four languages that is written somewhere, touched from
+  another thread (a site in a spawned closure, or a definition that a spawned
+  function or a web handler reaches within 4 calls) and not always under a
+  lock, with no synchronizing type and no `@GuardedBy`, strongest first. Each
+  row gives its writers and readers with `file:line`, which sites are
+  concurrent and unlocked, how each was reached (`via`: the entry, what spawns
+  it, the hops) and why it ranks where it does; `left_out` counts what was
+  skipped and why (`all_locked`, `sync:<kind>`, `guarded_by`, a `volatile`
+  state only stored to, a Rust state with no unsafe write, a field touched
+  by one definition alone that never runs beside itself: `one_toucher`, one
+  written only through fresh objects: `fresh_writes`). Leads to confirm
+  with `go test -race`, ThreadSanitizer or by reading, not races found. A graph
+  built before schema 8 is answered with `code: rebuild`. `languages_not_read`
+  names the languages whose state the graph holds and the tool cannot judge;
+  on a graph with none it reads, the reply says it could give no candidate
+  and that this is no evidence of no race, rather than "no candidates".
+- **`graphlore_impact(relations="dataflow")`: where a written value goes.**
+  The walk follows only a definition's writes to the variables, fields,
+  files or tables it writes, the code that reads them, what that code
+  writes, and on (`direction="dependencies"`: where what it reads came from);
+  no caller, other writer or containment comes in between. On resty,
+  `WeightedRoundRobin.Feedback` gives 7 rows where `shared_state=True` gave
+  16. The reply's header says "take data from" / "give data to", and
+  `dataflow_note` says what the walk does not follow (objects of one type
+  share a field's node; values passed through parameters, return values and
+  locals). Every row of a `reads` / `writes` / `written_by` step, with any
+  `relations`, now carries `access` (the edge's context: `assign`,
+  `augmented`, `mutate`, `read`, …) and the engine's `concurrent`, `locked`,
+  `unsafe` and `fresh` when set.
+- **Concurrency context in C and C++ too** (native engine 0.5.87): a
+  function handed to `pthread_create`, `thrd_create`, `CreateThread`,
+  `_beginthreadex`, `std::thread` / `std::jthread` (called, declared or
+  made with `new`) or `std::async` is a `spawns` edge, a lambda there a
+  spawned closure; a lock is held between a call whose name ends in `lock`
+  and the call that lets the same lock go in the same block
+  (`pthread_mutex_lock(&m)` … `pthread_mutex_unlock(&m)`, `ngx_shmtx_lock`,
+  `m.lock()` … `m.unlock()`), after an `if` that leaves when the lock, or a
+  trylock, fails, and to the block's end after a C++ guard
+  (`std::lock_guard`, `std::unique_lock`, `std::scoped_lock`, `MutexLock`).
+  `pthread_mutex_t`, `std::mutex`, `std::atomic<…>`, `_Atomic`,
+  `ngx_atomic_t`, `thread_local` / `__thread` and `once_flag` give a state
+  node its `sync`, and clang's `GUARDED_BY(mu)` its `guarded_by`.
+  `graphlore_race_candidates` reads C and C++, and counts `volatile` as
+  synchronization only in Java and C#. On nginx: the thread pool's spawn,
+  772 locked state edges, 51 candidates; leveldb 44 `guarded_by`; cpr 21
+  spawns (`docs/engine-rules.md`, section 66).
+- C++: `T x(f);` in a function body, where `f` names a function of the file
+  and no type, is a variable of type `T` built with `f`, not the function
+  declaration the grammar reads: `std::thread t(worker);` (conformance case
+  `cpp/declaration-with-a-function-argument-is-a-variable`).
 
 ### Changed
 - **`graphlore_neighbors` says where each neighbor is.** A row carries the
@@ -143,6 +234,55 @@ All notable changes to this project are documented here. The format is based on
   (2026-12-12)**: codebase-memory-mcp's language count, GitNexus's
   pull-request review offer and graphify's two licences, and graphlore's own
   row with `check`, `--post` and `scip`.
+- **A method called on a new object, or on its own** (native engine 0.5.87).
+  A `calls` edge to a method says `receiver: "new"` when the object was made
+  just before it (`Builder().parse(s)`, a chain on one, a fresh local, what a
+  callable that gives back only new objects makes) and `receiver: "self"` for
+  a call on the caller's own object. `graphlore_race_candidates` leaves out a
+  field touched only by methods of its class that are only ever called so
+  (`confined` in `left_out`). A nested class's constructor (`Outer.Inner()`)
+  now makes a fresh local, and a Kotlin scope function's closure (`x?.let {
+  … }`) no longer ends one. okhttp's candidates go from 20 to 18.
+- **Kotlin: a name written alone as an argument is a value** (native engine
+  0.5.87): `append(host)` beside `fun host(h)` reads the property and is no
+  `indirect_call` (a function value is `::host`), and a named argument's label
+  (`HttpUrl(scheme = s)`) is no value. 189 wrong edges go on okhttp.
+- **A call inside a spawned closure, inside a closure run under its callee's
+  lock** is `locked` on its `calls` edge, not on the `spawns` edge beside it
+  (Alamofire: 3 edges).
+- **A lock held by the caller, or by the function a closure is handed to**
+  (native engine 0.5.87). A `calls` edge is `locked` when every site holds
+  a lock (never a function handed to a spawn), and `graphlore_race_candidates`
+  counts a definition every caller of which holds one as locked
+  (`caller_locked` in `left_out` and on a site). A function that calls a
+  closure it takes inside its own lock (`func write(_ c:) { lock.around {
+  c(&value) } }`, `@mutex.synchronize { yield }`) makes the accesses in a
+  closure handed to it `locked`. Alamofire's candidates go from 19 to 8,
+  puma's from 55 to 51; no edge changes.
+- **`fresh` writes in Python, Kotlin, Scala, Swift, JavaScript / TypeScript
+  and PHP** (native engine 0.5.87), read from the syntax: `new T(…)`, a
+  literal, and in Python, Kotlin and Swift a call `T(…)` of a class of the
+  same file or of a name in CapWords (`x = Box(); x.n = 1`). A local used
+  inside a closure written after its declaration is no longer fresh, in
+  every language (Go, Java and C# included): the closure can run after the
+  object has been handed on. Ruby is not read: `b.n = 1` is a method call
+  there. No edge changes, only the `fresh` key.
+- **A lock let go on a path that leaves is still held after it**, in every
+  language the engine reads for concurrency: `if err != nil { mu.Unlock();
+  return err }` no longer ends the locked range for the statements that
+  follow (a release in an `if`'s condition still does). On resty, 6 edges
+  more are `locked`, each read against the source; RestSharp, retrofit and
+  ripgrep unchanged.
+- **A data-flow walk stops at a field most of the project shares.**
+  `graphlore_impact(relations="dataflow")` lists a field or variable that
+  more than 50 definitions read (toward the writers: write) but does not walk
+  past it, and names each in `not_walked_past` with its count and in a line
+  under the rows. On nginx, `ngx_str_t.len` (487 readers) and
+  `ngx_str_t.data` (580) made every walk from a parser reach most of the
+  project at its second hop: `ngx_http_json_insert_path` gave 613 rows at two
+  hops, now 21 at three, all of them the JSON module's own data. More than 50
+  is past the 99th percentile of readers per state node on ten repositories
+  in six languages. Walked from such a field, the walk goes on as before.
 
 ### Fixed
 - **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The
@@ -177,6 +317,45 @@ All notable changes to this project are documented here. The format is based on
   listed nothing**: it read the counts one level too high in
   `graphlore_validate`'s `resolved_edges`; it now names what was confirmed,
   added and contradicted.
+- **Go, Rust, C#, Swift: writing a member of a field that holds its object by
+  value now writes the field too** (native engine 0.5.87), as `.` does in C:
+  `o.St.N = 1` with a Go `St Inner`, a Rust owned `st: Inner`, a C# `struct`
+  or a Swift `struct` property also writes `St`, and the variable at the root.
+  A pointer, reference, slice, map or class-typed member is not written
+  (`o.Ptr.N = 1` writes `N` only), nor any member in Java, Kotlin, Python,
+  JavaScript, PHP or Ruby, where every object is held by reference. On
+  ripgrep, 100 more `writes` edges: its builders' `config` and `opts`.
+- **Kotlin: `o.st.n = 1` writes `n` of the type `st` holds** (native engine
+  0.5.87). It wrote a member `n` of `o`'s own type; a chain with an index or a
+  call in the middle (`o.xs[0].n = 1`) now writes nothing rather than a guess.
+- **Python: a class attribute declared with a type alias has the aliased
+  class's members** (native engine 0.5.87): `Alias = Inner`,
+  `Alias: TypeAlias = Inner` and `type Alias = Inner`. The explicit form had
+  kept `TypeAlias` as the attribute's type and the `type` statement none, so
+  `o.st.n = 1` through such an attribute had no edge.
+- **C, C++: a member read or written through a field declared with the typedef
+  of an untagged struct or union now has its edge** (native engine 0.5.87).
+  nginx's `r->headers_in.host`, `h2c->state.length -= size` and
+  `f->u.stream.offset = 0` gave no `reads` / `writes` edge, so
+  `graphlore_impact(relations="dataflow")`, `graphlore_node_details` and the
+  shared-state tools could not see the request headers or the HTTP/2 and QUIC
+  parser state: the walk took a C alias for no type, and with no tag the alias
+  is the only definition that holds the members (ISO C 6.7.8). On nginx
+  1,371 writes and 2,930 reads more, the unresolved count down from 14,155 to
+  10,019; hiredis, cpr and leveldb unchanged, cJSON 2 reads more
+  (`docs/engine-rules.md`, section 64).
+- **C, C++: writing a member through `.` now also writes the member or
+  variable it is stored in** (native engine 0.5.87). `r->path.data = p`
+  gave a `writes` edge to `data` alone, so
+  `graphlore_impact("path", relations="dataflow", direction="dependencies")`
+  missed every function that set one of the request path's members. Each
+  enclosing member is now written too, with `context: "member"`, up to the
+  first `->`, `*`, subscript or call, past which the object is reached through
+  a pointer (`r->uri->len = 0` still writes `len` alone). On nginx 946 writes
+  more, hiredis 62, leveldb 43, cJSON 18, cpr 2 (`docs/engine-rules.md`,
+  section 65).
+- `benchmarks/polyglot.py` expected 33 tools; it expects 34 and now calls
+  `graphlore_race_candidates` on every repository.
 
 ## [0.13.0] - 2026-12-12
 

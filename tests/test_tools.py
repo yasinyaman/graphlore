@@ -630,7 +630,7 @@ def test_tool_and_prompt_registration(project):
     assert "graphlore_routes" in names
     assert {"graphlore_project", "graphlore_unreferenced", "graphlore_layers",
             "graphlore_same_names", "graphlore_tests_for"} <= names
-    assert len(names) == 33
+    assert len(names) == 34
     assert "graphlore_add" not in names     # it ran the graphify CLI, removed in 0.9.0
     assert "graphlore_bridges" in names
     assert prompts == {"onboard", "trace_bug", "explain_flow", "review"}
@@ -5163,14 +5163,152 @@ def test_impact_relation_presets_parse():
     assert server._impact_relations("") is None
     assert server._impact_relations("all") is None
     assert server._impact_relations("calls,all") is None  # 'all' wins outright
-    # dispatches_to: graphify >= 0.9 links an interface method to its implementations
+    # dispatches_to: graphify >= 0.9 links an interface method to its implementations;
+    # spawns: a function run on another thread (engine schema 8)
     assert server._impact_relations("calls") == frozenset(
-        {"calls", "indirect_call", "dispatches_to"})
+        {"calls", "indirect_call", "dispatches_to", "spawns"})
     assert "inherits" in (server._impact_relations("types") or set())
     assert server._impact_relations("calls,defines") == frozenset(
-        {"calls", "indirect_call", "dispatches_to", "defines"}
+        {"calls", "indirect_call", "dispatches_to", "spawns", "defines"}
     )
+    # where a written value goes: writer -> state -> readers, nothing else
+    assert server._impact_relations("dataflow") == frozenset({"reads", "written_by"})
 
+
+def test_impact_dataflow_follows_a_written_value_to_its_readers(tmp_path, monkeypatch):
+    """relations="dataflow": a writer, what it writes, who reads it, what they
+    write, who reads that; never another writer of the same state, a caller or
+    containment. Each row says how the state is touched and under what."""
+    def fn(i, line):
+        return {"id": i, "label": f"{i}()", "kind": "function", "language": "go",
+                "source_file": "a.go", "source_location": f"L{line}"}
+
+    def st(i):
+        return {"id": i, "label": i, "kind": "variable", "language": "go",
+                "source_file": "a.go", "source_location": "L1"}
+
+    def e(s, t, rel, ctx, **extra):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "a.go",
+                "source_location": "L9", **extra}
+
+    _write_graph(tmp_path, {
+        "graph": {"engine": "graphlore", "schema_version": 8},
+        "nodes": [fn("w", 10), fn("w2", 20), fn("r1", 30), fn("r2", 40), fn("c", 50),
+                  st("s"), st("s2"), {"id": "f", "label": "a.go", "source_file": "a.go",
+                                      "source_location": "L1"}],
+        "edges": [
+            e("w", "s", "writes", "augmented", locked=True),
+            e("w2", "s", "writes", "assign"),
+            e("r1", "s", "reads", "read", concurrent="goroutine"),
+            e("r1", "s2", "writes", "assign"),
+            e("r2", "s2", "reads", "read"),
+            e("c", "w", "calls", "call"),
+            e("f", "w", "contains", ""),
+        ],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    down = json.loads(server.graphlore_impact("w", relations="dataflow", as_json=True))
+    rows = {r["node"]: r for r in down["impacted"]}
+    assert [(r["node"], r["distance"]) for r in down["impacted"]] == [
+        ("s", 1), ("r1()", 2), ("s2", 3)]
+    assert rows["s"]["relation"] == "written_by" and rows["s"]["access"] == "augmented"
+    assert rows["s"]["locked"] is True
+    assert rows["r1()"]["concurrent"] == "goroutine"
+    assert "dataflow_note" in down
+    # one hop more reaches the reader of what r1 writes
+    deeper = json.loads(server.graphlore_impact("w", relations="dataflow", hops=4,
+                                                as_json=True))
+    assert "r2()" in {r["node"] for r in deeper["impacted"]}
+    # never the other writer, the caller or the file
+    assert not {"w2()", "c()", "a.go"} & {r["node"] for r in deeper["impacted"]}
+
+    up = json.loads(server.graphlore_impact(
+        "r2", relations="dataflow", direction="dependencies", hops=4, as_json=True))
+    assert {r["node"] for r in up["impacted"]} == {"s2", "r1()", "s", "w()", "w2()"}
+
+    # from the state itself: its readers, then on
+    from_state = json.loads(server.graphlore_impact("s", relations="dataflow", as_json=True))
+    assert [r["node"] for r in from_state["impacted"]][:1] == ["r1()"]
+
+    text = server.graphlore_impact("w", relations="dataflow")
+    assert "take data from w()" in text
+    assert "[written_by, augmented, locked]" in text
+    assert "[reads, goroutine]" in text
+    assert "not followed" in text
+    assert "give data to r2()" in server.graphlore_impact(
+        "r2", relations="dataflow", direction="dependencies")
+    # nothing written: said so, with the note
+    empty = server.graphlore_impact("r2", relations="dataflow")
+    assert "Nothing takes data from r2()" in empty and "not followed" in empty
+    assert json.loads(server.graphlore_impact("r2", relations="dataflow", as_json=True))[
+        "impacted"] == []
+    # the plain walk is as it was: no note, the caller listed
+    plain = json.loads(server.graphlore_impact("w", as_json=True))
+    assert "dataflow_note" not in plain and "c()" in {r["node"] for r in plain["impacted"]}
+
+
+
+def test_impact_dataflow_does_not_walk_past_a_field_most_code_shares(tmp_path, monkeypatch):
+    """A data-flow walk lists a field read by more than _DATAFLOW_HUB definitions
+    but goes no further (C's `ngx_str_t.len`): its readers would be most of the
+    project. The reply names it; started from the field, the walk goes on."""
+    def fn(i):
+        return {"id": i, "label": f"{i}()", "kind": "function", "language": "c",
+                "source_file": "a.c", "source_location": "L5"}
+
+    def st(i):
+        return {"id": i, "label": i, "kind": "property", "language": "c",
+                "source_file": "a.c", "source_location": "L1"}
+
+    def e(s, t, rel, ctx):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "a.c", "source_location": "L9"}
+
+    many = [f"u{i}" for i in range(server._DATAFLOW_HUB + 1)]
+    _write_graph(tmp_path, {
+        "graph": {"engine": "graphlore", "schema_version": 8},
+        "nodes": [fn("parse"), fn("handler"), fn("tail"), *map(fn, many),
+                  st("len"), st("method"), st("out")],
+        "edges": [
+            e("parse", "len", "writes", "assign"),
+            e("parse", "method", "writes", "assign"),
+            e("handler", "method", "reads", "read"),
+            e("handler", "out", "writes", "assign"),
+            e("tail", "out", "reads", "read"),
+            *(e(u, "len", "reads", "read") for u in many),
+            *(e(u, "out", "writes", "assign") for u in many),
+        ],
+    })
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+
+    out = json.loads(server.graphlore_impact("parse", relations="dataflow", hops=4,
+                                             as_json=True))
+    names = {r["node"] for r in out["impacted"]}
+    # the shared field is listed, its readers are not; the specific one is walked
+    assert {"len", "method", "handler()", "out", "tail()"} <= names
+    assert not names & {f"{u}()" for u in many}
+    assert out["not_walked_past"] == [{"node": "len", "readers": server._DATAFLOW_HUB + 1}]
+    assert out["beyond_hops"] == 0
+    text = server.graphlore_impact("parse", relations="dataflow", hops=4)
+    assert "Not walked past" in text and "len (51 readers)" in text
+
+    # toward the writers the same rule holds: `out` has 52 writers
+    up = json.loads(server.graphlore_impact("tail", relations="dataflow",
+                                            direction="dependencies", hops=4, as_json=True))
+    assert {r["node"] for r in up["impacted"]} == {"out"}
+    assert up["not_walked_past"] == [{"node": "out", "writers": server._DATAFLOW_HUB + 2}]
+
+    # started from the field itself, it is walked
+    from_hub = json.loads(server.graphlore_impact("len", relations="dataflow", hops=1,
+                                                  as_json=True))
+    assert from_hub["count"] + from_hub["dropped"] == server._DATAFLOW_HUB + 1
+    assert from_hub["not_walked_past"] == []
+    # and a walk that is not the data-flow preset is unchanged
+    plain = json.loads(server.graphlore_impact("parse", relations="state", hops=2,
+                                               as_json=True))
+    assert "not_walked_past" not in plain
 
 def test_impact_leaves_rationale_nodes_out(tmp_path, monkeypatch):
     """A docstring node points at the code it describes; it does not depend on it."""
@@ -8565,7 +8703,7 @@ def test_no_output_schema_advertised():
             return (await client.list_tools()).tools
 
     tools = asyncio.run(_go())
-    assert len(tools) == 33
+    assert len(tools) == 34
     assert all(t.output_schema is None for t in tools)
     by_name = {t.name: t for t in tools}
     # The wrapper keeps the real signature: parameters and docstrings survive.
@@ -14859,7 +14997,7 @@ def test_no_plugin_loads_unless_graphlore_plugins_names_it(project, monkeypatch,
             server._unload_plugins()
             server._load_plugins()
             assert called == [] and plugin_mod.LOADED == {} and plugin_mod.SKIPPED == {}
-            assert len(_tool_names()) == 33
+            assert len(_tool_names()) == 34
         monkeypatch.setenv("GRAPHLORE_PLUGINS", "spy")
         server._unload_plugins()
         server._load_plugins()
@@ -14897,7 +15035,7 @@ def test_a_plugin_tool_keeps_graphlore_s_result_contract(project, load_plugins):
     assert "acme_count" in server.mcp._lowlevel_server.instructions
     assert "not part of graphlore" in server._instructions()
     server._unload_plugins()
-    assert "acme_count" not in _tool_names() and len(_tool_names()) == 33
+    assert "acme_count" not in _tool_names() and len(_tool_names()) == 34
     assert "acme_count" not in server._instructions()
 
 
@@ -14997,7 +15135,7 @@ def test_a_plugin_that_breaks_a_rule_is_not_loaded_at_all(project, load_plugins,
     names = _tool_names()
     assert not {n for n in names if n.startswith("bad_") or n in ("count_more",
                                                                   "graphlore_more")}
-    assert len(names) == 33
+    assert len(names) == 34
     assert {p.name for p in server.mcp._prompt_manager.list_prompts()} == prompts
     assert set(server.mcp._resource_manager._resources) == resources
     assert "plugin bad not loaded" in capsys.readouterr().err
@@ -15740,3 +15878,238 @@ def test_validate_points_to_graphlore_scip_when_no_index_was_read(tmp_path, monk
         {"graph": {"engine": "graphlore", "languages": {"ruby": 1}}, "nodes": [], "links": []}))
     server._GRAPH_CACHE.clear()
     assert "scip_hint" not in json.loads(server.graphlore_validate(as_json=True))
+# --- data-race candidates ----------------------------------------------------
+
+def _race_graph(schema=8):
+    """Go, Java and Rust state in the shapes graphlore_race_candidates reads: the
+    engine's `concurrent` / `locked` / `unsafe` edge keys, `sync` / `guarded_by`
+    node keys, `spawns` and a route's `handles`."""
+    def state(i, label, lang, file, kind="variable", **extra):
+        return {"id": i, "label": label, "kind": kind, "language": lang,
+                "source_file": file, "source_location": "L1", **extra}
+
+    def fn(i, label, lang, file, line=5):
+        return {"id": i, "label": label, "kind": "function", "language": lang,
+                "source_file": file, "source_location": f"L{line}-L{line + 2}"}
+
+    def e(s, t, rel, ctx="assign", **extra):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "x", "source_location": "L9", **extra}
+
+    nodes = [
+        state("hits", "hits", "go", "a.go"),
+        state("safe", "safe", "go", "a.go"),
+        state("mu", "mu", "go", "a.go", sync="mutex"),
+        state("cache", "cache", "go", "b.go"),
+        state("stop", "stop", "java", "A.java", kind="property", sync="volatile"),
+        state("count", "count", "java", "A.java", kind="property", sync="volatile"),
+        state("g", "g", "java", "A.java", kind="property", guarded_by="this"),
+        state("cfg", "cfg", "rust", "lib.rs"),
+        state("only_read", "only_read", "go", "a.go"),
+        state("in_test", "in_test", "go", "a.go"),
+        state("py", "py", "php", "a.php"),
+        state("ticks", "ticks", "python", "a.py"),
+        state("flag", "flag", "java", "A.java", kind="property"),
+        state("port", "port", "go", "b.go", kind="property"),
+        state("spawned", "spawned", "go", "a.go"), state("deep", "deep", "go", "a.go"),
+        state("size", "size", "go", "a.go"), state("queue", "queue", "go", "a.go"),
+        fn("run", "run()", "go", "a.go"), fn("worker", "worker()", "go", "a.go"),
+        fn("helper", "helper()", "go", "a.go"), fn("handler", "handler()", "go", "b.go"),
+        fn("other", "other()", "go", "b.go"), fn("jrun", ".run()", "java", "A.java"),
+        fn("rrun", "rrun()", "rust", "lib.rs"), fn("tst", "TestX()", "go", "a_test.go"),
+        fn("pyrun", "pyrun()", "php", "a.php"), fn("jcb", ".onResponse()", "java", "A.java"),
+        fn("amain", "amain()", "python", "a.py"), fn("atick", "atick()", "python", "a.py"),
+        fn("add", "add()", "go", "a.go"), fn("grow", "grow()", "go", "a.go"),
+        fn("deeper", "deeper()", "go", "a.go"), fn("shrink", "shrink()", "go", "a.go"),
+        fn("drain", "drain()", "go", "a.go"),
+        {"id": "Bld", "label": "Bld", "kind": "class", "language": "kotlin",
+         "source_file": "B.kt", "source_location": "L1"},
+        state("bhost", "bhost", "kotlin", "B.kt", kind="property"),
+        state("bport", "bport", "kotlin", "B.kt", kind="property"),
+        fn("bparse", ".parse()", "kotlin", "B.kt"), fn("bset", ".host()", "kotlin", "B.kt"),
+        fn("bpeek", ".peek()", "kotlin", "B.kt"),
+        {"id": "route_get", "label": "GET /x", "type": "route", "source_file": "b.go",
+         "source_location": "L2"},
+    ]
+    edges = [
+        e("run", "worker", "spawns", "goroutine"), e("run", "worker", "calls", "call"),
+        e("worker", "helper", "calls", "call"),
+        # written by a function reached from the goroutine, and under a lock by run()
+        e("helper", "hits", "writes", "augmented"), e("run", "hits", "writes", locked=True),
+        # under a lock everywhere
+        e("worker", "safe", "writes", locked=True), e("run", "safe", "reads", "read", locked=True),
+        e("worker", "mu", "writes", "mutate"),
+        # a web handler's write, read elsewhere
+        e("route_get", "handler", "handles", "route"), e("handler", "cache", "writes"),
+        e("other", "cache", "reads", "read"),
+        # volatile: plain stores are left out, an increment is not
+        e("jrun", "stop", "writes", "assign", concurrent="thread"),
+        e("jrun", "count", "writes", "augmented", concurrent="thread"),
+        e("jrun", "g", "writes", concurrent="thread"),
+        # Rust: a write outside unsafe code is the borrow checker's
+        e("rrun", "cfg", "writes", concurrent="thread"),
+        e("worker", "only_read", "reads", "read"),
+        e("tst", "in_test", "writes", concurrent="goroutine"),
+        # PHP shares no memory between threads
+        e("pyrun", "py", "writes", concurrent="thread"),
+        # an asyncio task shares its thread with every other
+        e("amain", "atick", "spawns", "coroutine"), e("atick", "ticks", "writes", "augmented"),
+        e("amain", "ticks", "reads", "read"),
+        # a callback's own field, touched by that callback alone, reached from a spawn
+        e("run", "jcb", "spawns", "task"), e("jcb", "flag", "writes"),
+        e("jcb", "flag", "reads", "read"),
+        # written only through a fresh local (`h := new(Host); h.port = 1`)
+        e("worker", "port", "writes", fresh=True), e("other", "port", "reads", "read"),
+        # every caller holds the lock (`p.mu.Lock(); p.grow()`), two calls deep
+        # too; one unlocked caller keeps the candidate
+        e("worker", "add", "calls", "call"), e("add", "grow", "calls", "call", locked=True),
+        e("grow", "deeper", "calls", "call"), e("grow", "spawned", "writes", "augmented"),
+        e("deeper", "deep", "writes", "augmented"),
+        e("add", "shrink", "calls", "call", locked=True), e("other", "shrink", "calls", "call"),
+        e("shrink", "size", "writes", "augmented"),
+        # called in a spawned closure under a lock taken there: `spawns`
+        # beside a locked call, and the callee holds the lock
+        e("run", "drain", "spawns", "goroutine"), e("run", "drain", "calls", "call", locked=True),
+        e("drain", "queue", "writes", "augmented"),
+        # a builder's methods, called only on a builder made just before
+        # (`Bld().parse(s)`) or on their own object from one that is: their
+        # writes touch what no other thread sees. `peek()` is called on a
+        # shared one too.
+        e("Bld", "bhost", "contains"), e("Bld", "bport", "contains"),
+        e("Bld", "bparse", "method"), e("Bld", "bset", "method"), e("Bld", "bpeek", "method"),
+        e("worker", "bparse", "calls", "call", receiver="new"),
+        e("bparse", "bset", "calls", "call", receiver="self"),
+        e("bset", "bhost", "writes"), e("bparse", "bhost", "reads", "read"),
+        e("bparse", "bport", "reads", "read"),
+        e("worker", "bpeek", "calls", "call", receiver="new"),
+        e("other", "bpeek", "calls", "call"), e("bpeek", "bport", "writes"),
+        e("other", "bport", "reads", "read"),
+    ]
+    return {"graph": {"engine": "graphlore", "schema_version": schema},
+            "nodes": nodes, "edges": edges}
+
+
+def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
+    _write_graph(tmp_path, _race_graph())
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    by = {c["state"]: c for c in got["candidates"]}
+    assert set(by) == {"hits", "cache", "count", "size", "bport"}
+    # a confined method's own read is left out; the shared caller's is not
+    assert {x["node"] for x in by["bport"]["sites"]} == {".peek()", "other()"}
+    hits = by["hits"]
+    assert hits["strength"] == "strong" and hits["concurrent_sites"] == 1
+    helper = next(s for s in hits["sites"] if s["node"] == "helper()")
+    assert helper["concurrent"] == "goroutine" and not helper["locked"]
+    assert helper["via"] == {"entry": "worker()", "by": "run()", "hops": 1}
+    assert next(s for s in hits["sites"] if s["node"] == "run()")["locked"] is True
+    assert "locked at some sites and not at others" in hits["why"]
+    # a route's handler runs per request: concurrent with itself and the reader
+    assert by["cache"]["sites"][0]["concurrent"] == "request"
+    # a lock is synchronization, not data; a write from test code does not count
+    assert "in_test" not in by
+    assert got["left_out"] == {"all_locked": 1, "caller_locked": 3, "confined": 1,
+                               "cooperative": 1,
+                               "fresh_writes": 1, "guarded_by": 1, "one_toucher": 1,
+                               "rust_safe": 1, "shared_nothing": 1, "sync:mutex": 1,
+                               "volatile_stores": 1}
+    assert got["total"] == 5 and got["truncated"] is False
+    assert not by["size"]["sites"][0]["locked"]
+    text = server.graphlore_race_candidates()
+    assert "5 data-race candidate(s)" in text and "goroutine via worker()" in text
+    assert "not races found" in text
+
+
+def test_race_candidates_say_what_they_cut_and_refuse_an_old_graph(tmp_path, monkeypatch):
+    _write_graph(tmp_path, _race_graph())
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(limit=1, as_json=True))
+    assert len(got["candidates"]) == 1 and got["truncated"] is True and got["hint"]
+
+    old = tmp_path / "old"
+    old.mkdir()
+    _write_graph(old, _race_graph(schema=7))
+    monkeypatch.setattr(server.config, "PROJECT_DIR", old)
+    server._GRAPH_CACHE.clear()
+    refused = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert refused["code"] == "rebuild" and "graphlore_build" in refused["error"]
+
+
+def test_race_candidates_empty_reply_says_so(tmp_path, monkeypatch):
+    g = _race_graph()
+    g["edges"] = [e for e in g["edges"] if e["target"] in ("safe", "mu")] + [
+        e for e in g["edges"] if e["relation"] in ("spawns", "calls")]
+    _write_graph(tmp_path, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["candidates"] == [] and got["total"] == 0
+    assert got["left_out"] == {"all_locked": 1, "sync:mutex": 1}
+    assert "No data-race candidates" in server.graphlore_race_candidates()
+
+
+
+def test_race_candidates_read_c_and_count_its_volatile_as_no_synchronization(tmp_path, monkeypatch):
+    def state(i, lang, file, **extra):
+        return {"id": i, "label": i, "kind": "variable", "language": lang,
+                "source_file": file, "source_location": "L1", **extra}
+
+    def fn(i, lang, file):
+        return {"id": i, "label": f"{i}()", "kind": "function", "language": lang,
+                "source_file": file, "source_location": "L5-L7"}
+
+    def e(s, t, rel, ctx="assign", **extra):
+        return {"source": s, "target": t, "relation": rel, "context": ctx,
+                "confidence": "EXTRACTED", "source_file": "x", "source_location": "L9", **extra}
+
+    g = {"graph": {"engine": "graphlore", "schema_version": 8},
+         "nodes": [state("flag", "c", "a.c", sync="volatile"),
+                   state("stop", "java", "A.java", sync="volatile"),
+                   state("n", "cpp", "a.cpp", guarded_by="mu_"),
+                   fn("start", "c", "a.c"), fn("worker", "c", "a.c"), fn("main", "c", "a.c"),
+                   fn("jrun", "java", "A.java"), fn("crun", "cpp", "a.cpp")],
+         "edges": [e("start", "worker", "spawns", "thread"), e("worker", "flag", "writes"),
+                   e("main", "flag", "reads", "read"),
+                   e("jrun", "stop", "writes", concurrent="thread"),
+                   e("crun", "n", "writes", concurrent="thread")]}
+    _write_graph(tmp_path, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    # C's volatile orders nothing between threads: the store is a candidate
+    assert [c["state"] for c in got["candidates"]] == ["flag"]
+    assert got["left_out"] == {"guarded_by": 1, "volatile_stores": 1}
+    assert got["languages_not_read"] == []
+
+def test_race_candidates_say_when_the_graph_shares_no_memory_or_is_not_read(tmp_path, monkeypatch):
+    g = _race_graph()
+    keep = {"py", "pyrun"}
+    g["nodes"] = [n for n in g["nodes"] if n["id"] in keep]
+    g["edges"] = [e for e in g["edges"] if e["source"] in keep and e["target"] in keep]
+    _write_graph(tmp_path, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["candidates"] == [] and got["left_out"] == {"shared_nothing": 1}
+    assert got["languages_not_read"] == []
+    text = server.graphlore_race_candidates()
+    assert "could give none" in text and "PHP" in text and "share no memory" in text
+
+    # a language the engine does not read is named as such
+    other = tmp_path / "other"
+    other.mkdir()
+    g["nodes"] = [{**n, "language": "elixir"} for n in g["nodes"]]
+    _write_graph(other, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", other)
+    server._GRAPH_CACHE.clear()
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["candidates"] == [] and got["languages_not_read"] == ["elixir"]
+    text = server.graphlore_race_candidates()
+    assert "could give none" in text and "elixir" in text and "no evidence" in text
+
+    # every language of the full graph is read
+    full = tmp_path / "full"
+    full.mkdir()
+    _write_graph(full, _race_graph())
+    monkeypatch.setattr(server.config, "PROJECT_DIR", full)
+    server._GRAPH_CACHE.clear()
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["languages_not_read"] == [] and got["candidates"]
+    assert "Not read for concurrency" not in server.graphlore_race_candidates()

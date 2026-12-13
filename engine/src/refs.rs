@@ -2320,11 +2320,48 @@ type Misread<'t> = (String, Vec<String>, Vec<Node<'t>>, Vec<Node<'t>>, Vec<Node<
 /// function has as a local or parameter, or `Random rnd(seed());` with a
 /// call where a type would be: a variable constructed from them, which the
 /// grammar reads as the declaration of a function.
+/// Python `type Alias = Inner` (3.12) and `Alias: TypeAlias = Inner`: the
+/// class named on the right, which the alias is (PEP 695, PEP 613), never
+/// the `TypeAlias` annotation.
+fn python_aliased(node: Node, src: &[u8]) -> Option<Vec<String>> {
+    if crate::parse::current() != Some(crate::lang::Lang::Python) {
+        return None;
+    }
+    let right = node.by_field("right")?;
+    let right = if right.kind_str() == "type" { kids(right).into_iter().next()? } else { right };
+    matches!(right.kind_str(), "identifier" | "attribute").then(|| path_of(right, src)).flatten()
+}
+
+/// Go, Rust: a field or variable whose written type is a pointer, a
+/// reference or a container (`*Inner`, `&mut Inner`, `[]Inner`,
+/// `map[string]Inner`, a channel, a function, an interface): what is reached
+/// through it is not stored in it.
+fn written_indirect(node: Node) -> bool {
+    let lang = crate::parse::current();
+    if !matches!(lang, Some(crate::lang::Lang::Go | crate::lang::Lang::Rust)) {
+        return false;
+    }
+    let Some(t) = node.by_field("type") else { return false };
+    match lang {
+        Some(crate::lang::Lang::Go) => matches!(
+            t.kind_str(),
+            "pointer_type"
+                | "slice_type"
+                | "map_type"
+                | "channel_type"
+                | "function_type"
+                | "interface_type"
+        ),
+        _ => matches!(t.kind_str(), "reference_type" | "pointer_type"),
+    }
+}
+
 fn misread_variable<'t>(
     n: Node<'t>,
     src: &[u8],
     anc: &[Node],
     locals: &[Local],
+    function: &dyn Fn(&str) -> bool,
 ) -> Option<Misread<'t>> {
     if n.kind_str() != "declaration" || anc.last()?.kind_str() != "compound_statement" {
         return None;
@@ -2407,9 +2444,13 @@ fn misread_variable<'t>(
                 .collect::<Vec<String>>()
         })
         .unwrap_or_default();
+    // (`std::thread t(worker);`: a function of the file, and no type of its
+    // name, is no parameter's type either, [dcl.ambig.res])
     let known = |a: &Node| {
         let t = text(*a, src);
-        params_of.contains(&t) || locals.iter().any(|l| l.name == t && lo <= l.byte && l.byte < at)
+        params_of.contains(&t)
+            || locals.iter().any(|l| l.name == t && lo <= l.byte && l.byte < at)
+            || function(&t)
     };
     if !this_arg && !args.iter().all(known) {
         return None;
@@ -7309,6 +7350,10 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     // `(span node, name node, kind, from state_defs)`
     let mut extras: Vec<(Node, Node, crate::facts::DefKind, bool)> = Vec::new();
     let mut state = crate::state::State::new(m.assignment_declares());
+    let mut conc = crate::concurrency::Walk::default();
+    conc.types =
+        facts.defs.iter().filter(|d| d.kind.is_class_like()).map(|d| d.name.clone()).collect();
+    let reads_sync = crate::concurrency::reads(facts.lang);
     let mut resources: Vec<crate::resources::ResourceUse> = Vec::new();
     // `(node, depth)`; `anc` holds the ancestors of the node being visited
     let mut stack = vec![(root, 0usize)];
@@ -9958,6 +10003,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // reads and writes of variables, fields and constants, and of what
         // lies outside the program (environment, files, tables, events)
         state.visit(n, src, &anc, &facts.defs);
+        if reads_sync {
+            conc.visit(n, src, &anc, facts.lang);
+        }
         crate::resources::visit(n, src, facts.lang, &anc, &mut resources);
         if let Some(extra) = m.refs_of(n, src) {
             for (kind, path, context) in extra {
@@ -10082,6 +10130,9 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                                 || d.kind == crate::facts::DefKind::TypeAlias)
                                     })
                                 });
+                            // (Kotlin: a name written alone is a value, never
+                            // a function, which is `::f`)
+                            let kotlin = crate::parse::current() == Some(crate::lang::Lang::Kotlin);
                             push(
                                 &mut refs,
                                 a,
@@ -10093,7 +10144,7 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                                     RefKind::Indirect
                                 },
                                 vec![text(a, src)],
-                                "argument",
+                                if kotlin { "value" } else { "argument" },
                                 None,
                             );
                         }
@@ -10131,7 +10182,14 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
                             // (Python `f(b=2)`: `b` names a parameter, no value)
                             let keyword = (a.kind_str() == "keyword_argument")
                                 .then(|| a.by_field("name").map(|x| x.id()))
-                                .flatten();
+                                .flatten()
+                                // (Kotlin `HttpUrl(scheme = s)`: the same)
+                                .or_else(|| {
+                                    (a.kind_str() == "value_argument"
+                                        && ctx_kids.get(1).is_some_and(|c| c.kind_str() == "="))
+                                    .then(|| ctx_kids.first().map(|x| x.id()))
+                                    .flatten()
+                                });
                             st.extend(ctx_kids.into_iter().filter(|c| {
                                 !matches!(c.kind_str(), "lambda" | "arrow_function")
                                     && Some(c.id()) != keyword
@@ -10800,7 +10858,16 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
         // (a local hides a type of its name)
         if facts.lang == Some(crate::lang::Lang::Cpp) {
             if let Some((name, ty, args, calls, qualified, this_arg)) =
-                misread_variable(n, src, &anc, &locals)
+                misread_variable(n, src, &anc, &locals, &|t: &str| {
+                    let mut f = false;
+                    for d in facts.defs.iter().filter(|d| d.parent.is_none() && d.name == t) {
+                        if d.kind.is_class_like() || d.kind == crate::facts::DefKind::TypeAlias {
+                            return false;
+                        }
+                        f |= d.kind.is_callable();
+                    }
+                    f
+                })
             {
                 let (lo, hi) = (n.start_byte(), n.end_byte());
                 for d in facts.defs.iter_mut() {
@@ -11027,6 +11094,52 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
     }
     bind_closure_params(&closures, &mut refs, &mut locals);
     facts.receivers = bind_receivers(&receivers, &mut refs);
+    // what runs on another thread, under a lock or in unsafe code, and the
+    // synchronization each state's declaration writes
+    if reads_sync {
+        // (a callable whose closure parameter runs under its own lock)
+        for from in conc.closure_lockers() {
+            if let Some(d) = facts
+                .defs
+                .iter_mut()
+                .filter(|d| d.kind.is_callable() && d.start_byte <= from && from < d.end_byte)
+                .max_by_key(|d| d.start_byte)
+            {
+                d.rare_mut().locks_closure = true;
+            }
+        }
+        // (a callable that gives back only new objects)
+        for from in conc.returns_new() {
+            if let Some(d) = facts
+                .defs
+                .iter_mut()
+                .filter(|d| d.kind.is_callable() && d.start_byte <= from && from < d.end_byte)
+                .max_by_key(|d| d.start_byte)
+            {
+                d.rare_mut().returns_new = true;
+            }
+        }
+        facts.closure_args = conc.closure_args;
+        facts.sync_ranges = conc.ranges;
+        for d in facts.defs.iter_mut().filter(|d| d.kind.is_state()) {
+            let Some(node) = root.descendant_for_byte_range(d.start_byte, d.end_byte) else {
+                continue;
+            };
+            let (sync, guarded) =
+                crate::concurrency::sync_of(crate::concurrency::declaration_of(node), src);
+            // (a Swift actor's property: isolated, one task at a time)
+            let sync = sync.or_else(|| {
+                (facts.lang == Some(crate::lang::Lang::Swift)
+                    && crate::concurrency::actor_isolated(node, src))
+                .then_some("actor")
+            });
+            if sync.is_some() || guarded.is_some() {
+                let r = d.rare_mut();
+                r.sync = sync.map(str::to_string);
+                r.guarded_by = guarded;
+            }
+        }
+    }
     // the innermost definition around each use (a sweep: defs are in source
     // pre-order, so a stack of open ranges is the chain of ancestors)
     assign_defs(&facts.defs, &mut refs);
@@ -16547,7 +16660,13 @@ fn add_extras(
             decl_only: *state && is_extern(*node, src),
             container: crate::state::holds_container(*node, src),
             value_path: state_value_path(*node, src),
-            declared_type: if inline.is_some() { None } else { written_type(*node, src) },
+            declared_type: if inline.is_some() {
+                None
+            } else if *kind == crate::facts::DefKind::TypeAlias {
+                python_aliased(*node, src).or_else(|| written_type(*node, src))
+            } else {
+                written_type(*node, src)
+            },
             written_head: written_head(*node, src),
             wraps: written_sealed(*node, src).then(|| written_type(*node, src)).flatten(),
             sealed: written_sealed(*node, src),
@@ -16574,6 +16693,9 @@ fn add_extras(
             start_byte: node.start_byte(),
             end_byte: accessor.map_or(node.end_byte(), |a| a.end_byte()),
             rare: DefRare {
+                indirect: *state && written_indirect(*node),
+                locks_closure: false,
+                returns_new: false,
                 owner_targs: Vec::new(),
                 owner,
                 object: None,
@@ -16606,6 +16728,8 @@ fn add_extras(
                 type_bounds_all: Vec::new(),
                 type_defaults: Vec::new(),
                 where_bounds: Vec::new(),
+                sync: None,
+                guarded_by: None,
             }
             .boxed(),
         });

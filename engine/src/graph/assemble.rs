@@ -211,7 +211,7 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
             // (`declaration`: a C/C++ prototype, or a method declared in its
             // class: its body is another node's, the one a use of its name
             // resolves to)
-            nodes.push(AnyNode::Typed(Node::def(
+            let mut node = Node::def(
                 id.clone(),
                 label,
                 source.clone(),
@@ -221,7 +221,12 @@ pub fn assemble(files: &[FileFacts]) -> Assembled {
                 lang,
                 d.region_start,
                 (d.is_test, d.decl_only, spanned(d)),
-            )));
+            );
+            let rare = d.rare();
+            if rare.sync.is_some() || rare.guarded_by.is_some() {
+                node.set_sync(rare.sync.as_deref(), rare.guarded_by.as_deref());
+            }
+            nodes.push(AnyNode::Typed(node));
 
             let (source, relation) = match parent {
                 Some(p) => {

@@ -25,7 +25,7 @@ python benchmarks/conformance.py --baseline benchmarks/results-conformance.json 
 python benchmarks/conformance.py --markdown      # the tables below
 ```
 
-Measured 2026-12-11 with graphlore-engine 0.5.85: **3189 of 3598 rules hold**
+Measured 2026-12-13 with graphlore-engine 0.5.87: **3202 of 3611 rules hold**
 (356 of the first 406 with 0.5.45); the 409 that do not are the open cases of
 six sweeps (a language's specification and its compiler read section by
 section): 152 of Scala's, 65 of Ruby's, 59 of PHP's, 56 of Swift's, 54 of
@@ -161,7 +161,7 @@ holds all 296 Rust cases). Python holds 52 of 52 with
 scip-python, C 17 of 17 and C++ 46 of 46 with scip-clang, PHP 37 of 37 with
 scip-php, Scala 37 of 37 and Kotlin 55 of 55 through SemanticDB and
 scip-java — 1382 of the 1443 cases the thirteen languages had then (the
-list has 3598 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
+list has 3611 now). Ruby's `module-method-is-no-bare-call` held only there at the time;
 since engine 0.5.81 a bare Ruby call never guesses a module's method, and the
 engine holds it alone.
 Nine of the Java cases came from what scip-java contradicted on gson
@@ -172,11 +172,11 @@ Nine of the Java cases came from what scip-java contradicted on gson
 ## The rules
 
 
-### python (193 of 193)
+### python (196 of 196)
 
 The Python Language Reference, 'Naming and binding' (4.2) and 'The import system'.
 
-Found by: the specification 36, a compiler 23, comparison 0, the grammar 1, the language's own tools 8, a sweep of them 125. With the place it was read in the language's own tools: 155.
+Found by: the specification 36, a compiler 23, comparison 0, the grammar 4, the language's own tools 8, a sweep of them 125. With the place it was read in the language's own tools: 158.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -373,6 +373,9 @@ Found by: the specification 36, a compiler 23, comparison 0, the grammar 1, the 
 | in a match statement a bare name pattern binds a local (it does not read the imported constant of that name), while a dotted name pattern reads the attribute | `python-match-bare-name-captures-dotted-name-reads` | 3.10– | yes |
 | the class named by a dotted class pattern is the class of the imported module, not a same-named class elsewhere | `python-class-pattern-dotted-class` | 3.10– | yes |
 | the call after `yield from` is bound by the ordinary name resolution: the imported function | `python-yield-from-call-binds-import` | – | yes |
+| `Alias = Inner` at module level is an alias: a field annotated `Alias` holds an Inner | `field-declared-with-an-implicit-alias` | – | yes |
+| `Alias: TypeAlias = Inner` is Inner, not the TypeAlias annotation | `field-declared-with-an-explicit-alias` | – | yes |
+| `type Alias = Inner` names Inner | `field-declared-with-a-type-statement-alias` | 3.12– | yes |
 
 ### javascript (176 of 199)
 
@@ -829,11 +832,11 @@ Found by: the specification 30, a compiler 24, comparison 1, the grammar 2, the 
 | a parenthesized generic arrow function under `as T` is that function, and its body's calls are its own | `cast-generic-arrow-const` | – | yes |
 | a `<script setup lang="ts">` is read as TypeScript | `vue-script-setup-lang-ts` | – | yes |
 
-### go (318 of 318)
+### go (319 of 319)
 
 The Go Programming Language Specification, 'Declarations and scope', 'Selectors', 'Method sets'.
 
-Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the language's own tools 15, a sweep of them 259, profiling the engine 1. With the place it was read in the language's own tools: 280.
+Found by: the specification 23, a compiler 13, comparison 2, the grammar 6, the language's own tools 15, a sweep of them 259, profiling the engine 1. With the place it was read in the language's own tools: 281.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1155,12 +1158,13 @@ Found by: the specification 23, a compiler 13, comparison 2, the grammar 5, the 
 | a dot-imported function's declared result gives the local its type: r.Find() is the imported type's method | `dot-imported-function-result-types-a-local` | – | yes |
 | a package type named any hides the universe's any: x.Run() on a parameter of type any is the package interface's method | `package-type-hides-the-predeclared-any` | 1.18– | yes |
 | a local's value names what is in scope where the local is declared: `in := in.B` in a later block is the receiver's field, not the earlier block's `in` | `local-value-is-read-where-it-is-declared` | – | yes |
+| `o.St.N = 1` with `St Inner` writes St; with `Ptr *Inner` it does not write Ptr | `member-of-a-value-field-writes-the-field` | – | yes |
 
-### java (259 of 259)
+### java (260 of 260)
 
 The Java Language Specification, 6.4 'Shadowing and Obscuring', 15.12 'Method Invocation Expressions'.
 
-Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the language's own tools 14, a sweep of them 180. With the place it was read in the language's own tools: 211.
+Found by: the specification 42, a compiler 20, comparison 0, the grammar 4, the language's own tools 14, a sweep of them 180. With the place it was read in the language's own tools: 212.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1192,6 +1196,7 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | a static field's declared type gives its members | `static-field` | all | yes |
 | a call in a lambda's body is the enclosing method's | `lambda-body` | all | yes |
 | `this::m` and `C::m` are uses of m | `method-reference` | all | yes |
+| a name written alone as an argument is a variable, never a method (a method value is `this::m`) | `name-argument-is-a-variable` | – | yes |
 | overloads of one arity are told apart by the argument's type | `overload-by-type` | all | yes |
 | `super(…)` / `this(…)` in a constructor call the constructor of the base, or another of the class | `explicit-constructor-call` | all | yes |
 | an import of `p.C` names the class of package p, whatever module-info.java declares a module `p` | `module-info` | 9+ | yes |
@@ -1424,11 +1429,11 @@ Found by: the specification 41, a compiler 20, comparison 0, the grammar 4, the 
 | after `if (!(o instanceof T v)) return;` the name v is the pattern variable for the rest of the block | `java-pattern-variable-after-negated-if` | 16– | yes |
 | a later resource's initializer sees the earlier resource variable, hiding a field of its name | `java-resource-seen-by-later-resource` | – | yes |
 
-### kotlin (368 of 368)
+### kotlin (370 of 370)
 
 Kotlin Language Specification, 'Scopes and identifiers', 'Overload resolution' (receivers).
 
-Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the language's own tools 13, a sweep of them 313. With the place it was read in the language's own tools: 328.
+Found by: the specification 32, a compiler 11, comparison 0, the grammar 1, the language's own tools 13, a sweep of them 313. With the place it was read in the language's own tools: 330.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -1461,6 +1466,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | a method an interface defines is inherited | `interface-default` | all | yes |
 | a call through an interface type is the interface's member | `interface-typed` | all | yes |
 | `::f` is a use of f | `function-reference` | all | yes |
+| a name written alone as an argument is a property or a variable, never a function (a function value is `::f`) | `name-argument-is-a-property` | – | yes |
 | a nested class is named through the class around it | `nested-class` | all | yes |
 | an enum entry has the enum's members | `enum-entry` | all | yes |
 | a call names the function beside a parameter of its name that cannot be called | `function-beside-parameter` | all | yes |
@@ -1800,6 +1806,7 @@ Found by: the specification 31, a compiler 11, comparison 0, the grammar 0, the 
 | `c.count = 0` and `c.count += 1` write Counter.count (the second also reads it), not Tally.count | `assignment-writes-and-reads-property` | – | yes |
 | `g[0] = 1` calls Grid.set only; `g[0] += 1` calls get and set | `index-assignment-get-and-set` | – | yes |
 | `x!!` of a `T?` is a T | `not-null-assertion-nullable-type` | – | yes |
+| `o.st.n = 1` writes `n` of the type `st` holds, not a member `n` of `o`'s type | `member-written-through-a-chain-of-properties` | – | yes |
 
 ### scala (126 of 278)
 
@@ -2088,11 +2095,11 @@ Found by: the specification 20, a compiler 8, comparison 0, the grammar 4, the l
 | A selection of a member Repo lacks is the member of the imported implicit class, not of another implicit class that is not in scope | `scala-implicit-class-view-member` | – | **no**: no Main.run -calls-> Views.RichRepo.pretty |
 | `7.safeMod(3)` is the extension member of the given instance imported with `import Givens.given`, not the same-named extension of another class's given in an object not imported | `scala-extension-in-imported-given` | – | **no**: no Main.run -calls-> IntOps.safeMod |
 
-### csharp (441 of 441)
+### csharp (442 of 442)
 
 C# Language Specification, 'Namespace and type names', 'Member lookup', 'Extension method invocations'.
 
-Found by: the specification 39, a compiler 22, comparison 6, the grammar 1, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 389.
+Found by: the specification 39, a compiler 22, comparison 6, the grammar 2, the language's own tools 18, a sweep of them 355. With the place it was read in the language's own tools: 390.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -2537,12 +2544,13 @@ Found by: the specification 39, a compiler 22, comparison 6, the grammar 1, the 
 | an extension that cannot take the arguments written is not what a call of its name means | `extension-guess-takes-the-arguments` | – | yes |
 | a string parameter passed on converts to `object` (a reference conversion), an int one by boxing: `l.Put(s, 1)` is Put(object, int), never the three-parameter Put; `l.Show(n)` is Show(object), never Show(string) | `overload-reference-conversion-to-object` | – | yes |
 | `new Body(s, 1)` with a string parameter constructs with Body(object, int): restsharp's `new BodyParameter(body, contentType)` | `constructor-reference-conversion-to-object` | – | yes |
+| `o.St.N = 1` with a struct `St` writes St; with a class it does not | `member-of-a-struct-field-writes-the-field` | – | yes |
 
-### rust (298 of 298)
+### rust (299 of 299)
 
 The Rust Reference, 'Names' (name resolution, scopes, paths), 'Method call expressions', 'Field access expressions'.
 
-Found by: the specification 37, a compiler 30, comparison 6, the grammar 2, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 243.
+Found by: the specification 37, a compiler 30, comparison 6, the grammar 3, the language's own tools 15, a sweep of them 208. With the place it was read in the language's own tools: 244.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -2844,12 +2852,13 @@ Found by: the specification 37, a compiler 30, comparison 6, the grammar 2, the 
 | `use crate::agent::Agent;` beside `pub fn agent()` in the crate root: a module path's names are modules | `module-path-beside-a-function` | – | yes |
 | a feature `default` lists is on in a build: `pick()` is the `#[cfg(feature = "fast")]` definition, never the `#[cfg(not(feature = "fast"))]` one | `cfg-default-feature-is-on` | – | yes |
 | a feature a default feature lists is on too, one no default reaches stays off: `pick()` is `#[cfg(feature = "fast")]`'s, `other()` `#[cfg(not(feature = "slow"))]`'s | `cfg-feature-a-default-feature-enables` | – | yes |
+| `o.st.n = 1` with an owned `st: Inner` writes st; through `r: &mut Inner` it does not write r | `member-of-an-owned-field-writes-the-field` | – | yes |
 
-### swift (197 of 253)
+### swift (198 of 254)
 
 The Swift Programming Language, 'Declarations', 'Extensions', 'Protocols' (member lookup is the compiler's).
 
-Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the language's own tools 9, a sweep of them 201. With the place it was read in the language's own tools: 210.
+Found by: the specification 33, a compiler 5, comparison 0, the grammar 6, the language's own tools 9, a sweep of them 201. With the place it was read in the language's own tools: 211.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3106,12 +3115,13 @@ Found by: the specification 33, a compiler 5, comparison 0, the grammar 5, the l
 | `let xs = [Repo()]`: `xs[0]` is a Repo | `swift-array-literal-element` | – | yes |
 | a type nested in `Svc` hides the module's `Repo` inside `Svc` | `swift-nested-type-hides-global` | – | yes |
 | a type written in a subclass can be a type nested in its superclass, ahead of a top-level type of the same name | `inherited-nested-type` | – | yes |
+| `o.st.n = 1` with a struct `st` writes st (its setter runs); with a class it does not | `member-of-a-struct-property-writes-the-property` | – | yes |
 
-### c (75 of 75)
+### c (78 of 78)
 
 ISO C, 6.2.1 'Scopes of identifiers', 6.2.2 'Linkages of identifiers'.
 
-Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the language's own tools 1, a sweep of them 58. With the place it was read in the language's own tools: 59.
+Found by: the specification 14, a compiler 0, comparison 0, the grammar 5, the language's own tools 1, a sweep of them 58. With the place it was read in the language's own tools: 62.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3190,12 +3200,15 @@ Found by: the specification 14, a compiler 0, comparison 0, the grammar 2, the l
 | a written macro call is a use of the macro's definition | `macro-invocation-names-the-macro` | – | yes |
 | a typedef and a struct tag of one name name different types | `typedef-and-tag-of-one-name` | – | yes |
 | a struct tag declared in a block does not hide a file-level object of its name | `block-tag-beside-object` | – | yes |
+| `o->st.len` is the member of the untagged struct a typedef names, read and written through a field of it | `untagged-typedef-struct-member` | – | yes |
+| a member of an untagged union a typedef names is written through a struct value holding it | `untagged-typedef-union-member` | – | yes |
+| writing a member through `.` writes the member or variable it is stored in, up to the first `->` | `dot-member-write-writes-the-member-around-it` | – | yes |
 
-### cpp (275 of 329)
+### cpp (277 of 331)
 
 ISO C++, [basic.lookup] (unqualified, qualified and argument-dependent lookup), [class.member.lookup], [dcl.ambig.res].
 
-Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the language's own tools 10, a sweep of them 283. With the place it was read in the language's own tools: 293.
+Found by: the specification 32, a compiler 0, comparison 0, the grammar 6, the language's own tools 10, a sweep of them 283. With the place it was read in the language's own tools: 295.
 
 | Rule | Case | Versions | Engine |
 |---|---|---|---|
@@ -3528,6 +3541,8 @@ Found by: the specification 32, a compiler 0, comparison 0, the grammar 4, the l
 | a cast to a class type calls the class's constructor, not another class's | `cpp-cast-to-class-calls-constructor` | – | yes |
 | return {a, b} is a call of the return type's constructor | `cpp-return-braced-list-calls-constructor` | – | yes |
 | a non-member operator+ in the operand class's namespace is the one called | `cpp-operator-plus-found-by-adl` | – | yes |
+| writing a member through `.` writes the member it is stored in; through `->` it does not | `dot-member-write-writes-the-member-around-it` | – | yes |
+| `T x(f);` where `f` names a function of the file and no type declares a variable `x` of type T, constructed with `f` | `declaration-with-a-function-argument-is-a-variable` | – | yes |
 
 ### ruby (84 of 149)
 
@@ -3898,4 +3913,4 @@ Found by: the specification 31, a compiler 2, comparison 0, the grammar 1, the l
 | `static::X` inside A reads A's constant X; a subclass that redefines X is not the static reading | `php-static-constant-in-declaring-class` | – | yes |
 | braced namespace blocks in one file are separate namespaces for class and function lookup | `php-braced-namespace-blocks` | – | **no**: no a.php:make@8 -calls-> a.php:Repo@7; run -calls-> a.php:make@8; run -calls-> a.php:Repo.find@7 |
 
-3189 of 3598 rules hold
+3204 of 3613 rules hold

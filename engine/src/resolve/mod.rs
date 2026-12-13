@@ -2847,8 +2847,16 @@ impl<'a> Project<'a> {
                     && (matches!(self.family[r.0], Some(Family::C | Family::Jvm | Family::Swift))
                         || (matches!(
                             self.family[r.0],
-                            Some(Family::Go | Family::Rust | Family::Ecma)
+                            Some(Family::Go | Family::Rust | Family::Ecma | Family::Python)
                         ) && def.declared_type.is_some()));
+                // Python `Alias = Inner` at module level, with no annotation:
+                // an alias where a type is written (PEP 484, "Type aliases";
+                // PEP 613: an unannotated assignment of a class is one)
+                let py_alias = k == DefKind::Variable
+                    && *self.types_only.borrow()
+                    && self.family[r.0] == Some(Family::Python)
+                    && def.parent.is_none()
+                    && def.declared_type.is_none();
                 // `typedef struct reader { … } reader;`: the struct written
                 // inside the alias, which holds the members
                 let inside = c_alias
@@ -2862,13 +2870,21 @@ impl<'a> Project<'a> {
                             .collect::<Vec<DefRef>>()
                     })
                     .and_then(|v| (v.len() == 1).then(|| v[0]));
-                let aliased = inside.or_else(|| {
-                    c_alias
-                        .then_some(def.declared_type.as_ref())
-                        .flatten()
-                        .and_then(|ty| self.type_of_path(r.0, def.parent, ty, true))
-                        .filter(|t| *t != r && self.is_type_like(*t))
-                });
+                let aliased = inside
+                    .or_else(|| {
+                        c_alias
+                            .then_some(def.declared_type.as_ref())
+                            .flatten()
+                            .and_then(|ty| self.type_of_path(r.0, def.parent, ty, true))
+                            .filter(|t| *t != r && self.is_type_like(*t))
+                    })
+                    .or_else(|| {
+                        py_alias
+                            .then_some(def.value_path.as_ref())
+                            .flatten()
+                            .and_then(|v| self.type_of_path(r.0, def.parent, v, true))
+                            .filter(|t| *t != r && self.def(*t).kind.is_class_like())
+                    });
                 if let Some(t) = aliased {
                     Some((self.specialization_for(t, &def.rare().alias_args), conf))
                 } else if k.is_class_like() || k == DefKind::TypeAlias {
@@ -5037,6 +5053,44 @@ impl<'a> Project<'a> {
         k.is_class_like()
             || (k == DefKind::TypeAlias && self.family[t.0] == Some(Family::Go))
             || self.ecma_object_alias(t)
+            || self.c_struct_alias(t)
+    }
+
+    /// Whether a member written inside `t` (`t.n = 1` written as `o.t.n = 1`)
+    /// changes `t` itself (state.rs `c_enclosing`): C, C++ by the syntax
+    /// alone (`.`, never `->`); a Go or Rust field or variable not written as
+    /// a pointer, a reference or a container, of a struct type; a C# or
+    /// Swift one whose type is a `struct`. In Java, Kotlin, Scala, Python,
+    /// JS / TS, PHP and Ruby every object is reached by reference.
+    fn holds_by_value(&self, t: DefRef) -> bool {
+        let d = self.def(t);
+        match self.family[t.0] {
+            Some(Family::C) => true,
+            Some(Family::Go | Family::Rust) => {
+                !d.rare().indirect
+                    && self.held_type(t).is_some_and(|c| {
+                        matches!(self.def(c).kind, DefKind::Struct | DefKind::Class | DefKind::Enum)
+                    })
+            }
+            Some(Family::CSharp | Family::Swift) => {
+                self.held_type(t).is_some_and(|c| self.def(c).kind == DefKind::Struct)
+            }
+            _ => false,
+        }
+    }
+
+    /// A C, C++ alias of a struct or union written without a tag
+    /// (`typedef struct { int len; } inner_t;`): no other definition holds
+    /// its members, the alias does, so a field declared with it (`inner_t
+    /// st;`, read `o->st.len`) holds a type as `struct tag` would.
+    fn c_struct_alias(&self, t: DefRef) -> bool {
+        let d = self.def(t);
+        d.kind == DefKind::TypeAlias
+            && d.declared_type.is_none()
+            && self.family[t.0] == Some(Family::C)
+            && self.children[t.0]
+                .get(&t.1)
+                .is_some_and(|m| m.values().flatten().any(|&i| self.def((t.0, i)).kind.is_state()))
     }
 
     /// A TypeScript alias of an object type (`type Box<T> = { value: T }`,
@@ -17095,6 +17149,7 @@ impl OneEach {
 
     fn merge(k: &mut EdgeOut, e: &EdgeOut) {
         k.confidence = k.confidence.min(e.confidence);
+        k.sync = crate::concurrency::merge(k.sync, e.sync);
         if let (Some(a), Some(b)) = (k.runs, e.runs) {
             k.runs = Some(a.min(b));
         }
@@ -17232,6 +17287,7 @@ impl FileOut {
                 line: e.line,
                 context: e.context,
                 runs: e.runs,
+                sync: e.sync,
             })
             .collect();
         let orm = s
@@ -17274,6 +17330,7 @@ impl FileOut {
                     line: e.line,
                     context: e.context,
                     runs: e.runs,
+                    sync: e.sync,
                 })
                 .collect(),
             orm: self
@@ -17346,6 +17403,7 @@ fn stored_edges<S: serde::Serializer>(edges: &&[EdgeOut], s: S) -> Result<S::Ok,
         line: u32,
         context: &'static str,
         runs: &'a Option<Runs>,
+        sync: u8,
     }
     s.collect_seq(edges.iter().map(|e| Edge {
         source: &e.source,
@@ -17356,6 +17414,7 @@ fn stored_edges<S: serde::Serializer>(edges: &&[EdgeOut], s: S) -> Result<S::Ok,
         line: e.line,
         context: e.context,
         runs: &e.runs,
+        sync: e.sync,
     }))
 }
 
@@ -17379,6 +17438,68 @@ struct FileRun {
 }
 
 /// Resolve file `f`'s references with `p` (or take them from the last build).
+/// The object the method `t` is called on at the call `ri`, as flags of
+/// its `calls` edge: `RECEIVER_NEW` when it was made just before (`Builder()
+/// .parse(…)`, a chain on one, a fresh local, what a function that makes new
+/// objects gives back), `RECEIVER_SELF` when it is the caller's own (`host(s)`,
+/// `this.host(s)` in a method of the same class), 0 when it may be anything.
+fn receiver(
+    p: &Project,
+    f: usize,
+    facts: &FileFacts,
+    calls_at: &HashMap<(usize, usize), (usize, DefRef)>,
+    ri: usize,
+    t: DefRef,
+) -> u8 {
+    use crate::concurrency::{RECEIVER_NEW, RECEIVER_SELF};
+    let r = &facts.refs[ri];
+    let Some(class) = p.def(t).parent.map(|c| (t.0, c)) else { return 0 };
+    if !p.def(class).kind.is_class_like() {
+        return 0;
+    }
+    match r.path.as_slice() {
+        // the caller's own object: a method of the same class calls it
+        [_] | [_, _] if r.path.len() == 1 || matches!(r.path[0].as_str(), "self" | "this") => {
+            let defs = facts.defs.as_slice();
+            let mut cur = r.from_def;
+            while let Some(x) = cur {
+                if defs[x].kind.is_class_like() {
+                    return if (f, x) == class { RECEIVER_SELF } else { 0 };
+                }
+                cur = defs[x].parent;
+            }
+            0
+        }
+        // a local holding a new object
+        [_, _] => {
+            if crate::concurrency::flags_at(&facts.sync_ranges, r.byte) & crate::concurrency::FRESH
+                != 0
+            {
+                RECEIVER_NEW
+            } else {
+                0
+            }
+        }
+        // what the call before it in the chain gives back
+        path => {
+            let Some(k) = path.iter().rposition(|s| s == "()") else { return 0 };
+            let Some(&(pi, made)) = calls_at.get(&(r.byte, k)) else { return 0 };
+            if facts.refs[pi].path[..] != path[..k] {
+                return 0;
+            }
+            let m = p.def(made);
+            if m.kind.is_class_like() || m.kind == DefKind::Constructor || m.rare().returns_new {
+                RECEIVER_NEW
+            } else if m.kind.is_callable() && m.parent.map(|c| (made.0, c)) == Some(class) {
+                // (a method of the same class, chained: `Builder().scheme(s).host(h)`)
+                receiver(p, f, facts, calls_at, pi, made)
+            } else {
+                0
+            }
+        }
+    }
+}
+
 fn resolve_file(
     p: &Project,
     files: &[FileFacts],
@@ -17421,6 +17542,15 @@ fn resolve_file(
     p.trace.file(f);
     let st = &mut out.stats;
     let mut instance_operator_at: Option<usize> = None;
+    // the closures a callee runs under its own lock, and each state and
+    // call edge's byte, which they may hold (`concurrency::held_at`)
+    let mut held: Vec<(usize, usize)> = Vec::new();
+    let mut sites: Vec<(usize, usize)> = Vec::new();
+    // what each call at a byte resolved to, by the length of its path (the
+    // receiver of a chain's next call), and the method calls whose receiver
+    // `receiver` reads once every call is resolved
+    let mut calls_at: HashMap<(usize, usize), (usize, DefRef)> = HashMap::new();
+    let mut methods: Vec<(usize, usize, DefRef)> = Vec::new();
     for (ri, r) in facts.refs.iter().enumerate() {
         let src = p.source_of(f, r);
         // a data model's table, read or written through the ORM
@@ -17920,6 +18050,7 @@ fn resolve_file(
                             line: r.line,
                             context: "static",
                             runs: None,
+                            sync: 0,
                         });
                     }
                 }
@@ -17938,6 +18069,7 @@ fn resolve_file(
                         line: r.line,
                         context: "operator",
                         runs: None,
+                        sync: 0,
                     });
                 }
             }
@@ -18046,6 +18178,7 @@ fn resolve_file(
                         line: r.line,
                         context: "constructor",
                         runs: None,
+                        sync: 0,
                     });
                 }
                 continue;
@@ -18077,6 +18210,7 @@ fn resolve_file(
                                 line: r.line,
                                 context: "alias",
                                 runs: None,
+                                sync: 0,
                             });
                         }
                         Some((Target::Def(a), conf))
@@ -18317,6 +18451,9 @@ fn resolve_file(
             }
             other => other,
         };
+        // a callable of the project's the use names (what a spawn runs)
+        let mut runs_callable = false;
+        let mut called: Option<DefRef> = None;
         let (target, relation, conf) = match found {
             Some((Target::Def(t), conf)) => {
                 // `throw ParserError.noValue("x")`: a case built with
@@ -18383,6 +18520,7 @@ fn resolve_file(
                         line: r.line,
                         context: r.context,
                         runs: None,
+                        sync: 0,
                     });
                 }
                 let rel = match kind {
@@ -18603,6 +18741,12 @@ fn resolve_file(
                         if r.context == "mutate" && !p.def(t).container {
                             continue;
                         }
+                        // a member written through `.` writes the one around
+                        // it only where that holds its value
+                        if r.kind == RefKind::Write && r.context == "member" && !p.holds_by_value(t)
+                        {
+                            continue;
+                        }
                         // A constructor setting its own object's fields builds
                         // it; it couples nothing. C# keeps the write: assigning
                         // an auto-property in a constructor is its declared use.
@@ -18628,6 +18772,7 @@ fn resolve_file(
                                         line: r.line,
                                         context: "delegate",
                                         runs: None,
+                                        sync: 0,
                                     });
                                 }
                             }
@@ -18652,6 +18797,12 @@ fn resolve_file(
                             {
                                 continue;
                             }
+                            // (Kotlin `append(host)` beside `fun host(h)`:
+                            // a name written alone is the property; a
+                            // function value is `::host`)
+                            if r.context == "value" {
+                                continue;
+                            }
                             // Ruby has no bare function values: a method
                             // named as an argument is called there
                             if p.family[f] == Some(Family::Ruby) {
@@ -18669,6 +18820,8 @@ fn resolve_file(
                 // a write known only from the method's name is a guess
                 let conf =
                     if r.context == "mutate" { conf.max(Confidence::Inferred) } else { conf };
+                runs_callable = tk.is_callable();
+                called = Some(t);
                 (id.to_string(), rel, conf)
             }
             Some((Target::Ext(e, rest), conf)) => match r.kind {
@@ -18722,6 +18875,7 @@ fn resolve_file(
                                         line: r.line,
                                         context: "call",
                                         runs: None,
+                                        sync: 0,
                                     });
                                 }
                                 continue;
@@ -18791,13 +18945,38 @@ fn resolve_file(
                 line: r.line,
                 context: "constructor",
                 runs: None,
+                sync: 0,
             });
         }
-        // the other overloads that fit the call as well as this one
+        // where a state's site runs: on another thread, under a lock, in
+        // unsafe code (`concurrency`)
+        let sync =
+            if matches!(relation, "reads" | "writes" | "calls") && !facts.sync_ranges.is_empty() {
+                let f = crate::concurrency::flags_at(&facts.sync_ranges, r.byte);
+                // (`fresh` says what a write touches; reads keep the other flags;
+                // a call says only whether it holds a lock, which its callee's
+                // accesses then hold)
+                match relation {
+                    "writes" => f,
+                    "reads" => f & !crate::concurrency::FRESH,
+                    _ if crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte) => 0,
+                    _ => f & crate::concurrency::LOCKED,
+                }
+            } else {
+                0
+            };
+        // the other overloads that fit the call as well as this one (run
+        // where it runs, on what it is called on)
         if relation == "calls" {
             for other in &tied {
                 let Some(id) = p.node_id(*other) else { continue };
                 if id != target {
+                    if !crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte) {
+                        sites.push((out.edges.len(), r.byte));
+                    }
+                    if p.def(*other).kind.is_callable() {
+                        methods.push((out.edges.len(), ri, *other));
+                    }
                     out.edges.push(EdgeOut {
                         source: p.shared(&src),
                         target: p.shared(id),
@@ -18807,6 +18986,7 @@ fn resolve_file(
                         line: r.line,
                         context: r.context,
                         runs: None,
+                        sync,
                     });
                 }
             }
@@ -18820,6 +19000,51 @@ fn resolve_file(
             && picked.is_some()
         {
             continue;
+        }
+        // a closure handed to a callee that runs it under its own lock
+        if relation == "calls" && called.is_some_and(|t| p.def(t).rare().locks_closure) {
+            let at = facts
+                .closure_args
+                .iter()
+                .filter(|c| c.0 <= r.byte && r.byte < c.2)
+                .map(|c| c.0)
+                .max();
+            held.extend(
+                facts
+                    .closure_args
+                    .iter()
+                    .filter(|c| Some(c.0) == at && c.2 > r.byte)
+                    .map(|c| (c.2, c.3)),
+            );
+        }
+        // a function handed to a spawn, or called in a spawned closure,
+        // runs elsewhere: `spawns`, beside the call
+        if runs_callable && matches!(relation, "calls" | "indirect_call") {
+            if let Some(ctx) = crate::concurrency::spawn_at(&facts.sync_ranges, r.byte) {
+                out.edges.push(EdgeOut {
+                    source: p.shared(&src),
+                    target: p.shared(&target),
+                    relation: crate::concurrency::RELATION,
+                    confidence: conf,
+                    file: f,
+                    line: r.line,
+                    context: ctx,
+                    runs: None,
+                    sync: 0,
+                });
+            }
+        }
+        // (the edge's own index, past a `spawns` edge pushed beside it)
+        if matches!(relation, "reads" | "writes" | "calls")
+            && !crate::concurrency::spawn_site_at(&facts.sync_ranges, r.byte)
+        {
+            sites.push((out.edges.len(), r.byte));
+        }
+        if let Some(t) = called {
+            calls_at.insert((r.byte, r.path.len()), (ri, t));
+            if relation == "calls" && p.def(t).kind.is_callable() {
+                methods.push((out.edges.len(), ri, t));
+            }
         }
         out.edges.push(EdgeOut {
             source: p.shared(&src),
@@ -18841,7 +19066,20 @@ fn resolve_file(
                 r.context
             },
             runs: None,
+            sync,
         });
+    }
+    // the object a method is called on: one made just before, or the
+    // caller's own (`concurrency::RECEIVER_NEW`, `RECEIVER_SELF`)
+    for (i, ri, t) in methods {
+        out.edges[i].sync |= receiver(p, f, facts, &calls_at, ri, t);
+    }
+    if !held.is_empty() {
+        for (i, byte) in sites {
+            if crate::concurrency::held_at(&facts.sync_ranges, &held, byte) {
+                out.edges[i].sync |= crate::concurrency::LOCKED;
+            }
+        }
     }
     out.frame = trace::Flat::of(&p.trace.close_file());
     if verify && reuse_ok[f] {
@@ -19370,6 +19608,7 @@ pub fn resolve(
                             line: s.line,
                             context: "slot",
                             runs: None,
+                            sync: 0,
                         },
                     );
                 }
@@ -19393,6 +19632,7 @@ pub fn resolve(
                         line: p.def(m).def_line,
                         context: "override",
                         runs: None,
+                        sync: 0,
                     },
                 );
             }
@@ -19413,6 +19653,7 @@ pub fn resolve(
                         line: p.def(m).def_line,
                         context: "protocol",
                         runs: None,
+                        sync: 0,
                     },
                 );
             }
@@ -19489,6 +19730,7 @@ pub fn resolve(
                         line,
                         context,
                         runs: None,
+                        sync: 0,
                     },
                 );
             }
@@ -19507,6 +19749,7 @@ pub fn resolve(
                     line: r.line,
                     context: "route",
                     runs: None,
+                    sync: 0,
                 },
             );
         }
@@ -19524,6 +19767,7 @@ pub fn resolve(
                     line: l.line,
                     context: "http",
                     runs: None,
+                    sync: 0,
                 },
             );
         }
@@ -19569,6 +19813,7 @@ pub fn resolve(
                                             line: imp.line,
                                             context,
                                             runs: Some(imp.runs),
+                                            sync: 0,
                                         },
                                     );
                                 }
@@ -19593,6 +19838,7 @@ pub fn resolve(
                             line: imp.line,
                             context,
                             runs: Some(imp.runs),
+                            sync: 0,
                         },
                     );
                 }
@@ -20199,6 +20445,7 @@ mod tests {
             line: 17,
             context: "call",
             runs,
+            sync: 0,
         };
         let out = FileOut {
             edges: vec![

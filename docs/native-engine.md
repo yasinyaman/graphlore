@@ -954,6 +954,176 @@ Nothing a reader would notice improves, and with the dispatch edges alone
 26,667 of the 56,623 nodes land in a community of another id, which is what
 saved community names are keyed by.
 
+### Concurrency context
+
+A variable written on one thread and read on another is the shared state a
+race detector looks for, and Go, Java, C# and Rust write out where that
+happens: `go func(){…}()`, `new Thread(…)`, `Task.Run(…)`, `thread::spawn(…)`;
+`mu.Lock()`, `synchronized`, `lock`, `let g = m.lock()`; `unsafe { … }`. C and
+C++ write it as library calls: `pthread_create(&t, 0, worker, arg)`,
+`std::thread t(worker)`; `pthread_mutex_lock(&m)` … `pthread_mutex_unlock(&m)`,
+`std::lock_guard<std::mutex> g(m)`, clang's `GUARDED_BY(mu)` ([section
+66](engine-rules.md#s66)). The
+engine reads those off the syntax (`engine/src/concurrency.rs`, the rules in
+[engine-rules.md](engine-rules.md#s63)) and keeps them on the state edges as
+extra keys, written only when set:
+
+- `concurrent` (`goroutine` / `thread` / `task`) on a `reads` / `writes` edge
+  whose site is written in a closure that runs elsewhere;
+- `locked` when every site of the edge holds a lock (the lockset of Eraser,
+  kept as one boolean, as RacerD's first abstraction does: some lock, not
+  which). A lock taken around a `go func(){…}()` is not held in the
+  goroutine;
+- `unsafe` when a site is unsafe code (C#, Rust);
+- `fresh` on a `writes` edge whose every site writes through a local that
+  holds an object made in its function and handed nowhere yet
+  (`h := new(Host); h.Port = 1`, `var b = new Box(); b.A = 1`), until the
+  local is used as a value or inside a spawn;
+- a `spawns` edge (`context` = what runs it) from a definition to the
+  function it hands to a spawn or calls in a spawned closure, beside the call
+  edge. Community detection does not read it;
+- on a state node, `sync` when its declaration's type synchronizes itself
+  (`mutex`, `atomic`, `channel`, `concurrent`, `once`, `thread_local`,
+  `volatile`) and `guarded_by` for Java's `@GuardedBy("x")`.
+
+`graphlore_race_candidates` reads them: a state written somewhere, touched
+from another thread (a site in a spawned closure, or a definition a spawned
+function or a web handler reaches within 4 calls) and not always under a
+lock, with no `sync` and no `guarded_by`; a `fresh` write does not count.
+A field one definition alone
+touches is left out unless that definition runs beside itself (a site in a
+spawned closure, a request handler): a callback's own flag is not shared. It
+answers with leads to confirm, not races found.
+
+| | resty (Go) | retrofit (Java) | RestSharp (C#) | ripgrep (Rust) |
+|---|--:|--:|--:|--:|
+| state edges | 2,327 | 857 | 2,631 | 2,530 |
+| … `locked` | 388 | 16 | 12 | 12 |
+| … `concurrent` | 14 | 0 | 4 | 0 |
+| `spawns` edges | 79 | 6 | 5 | 1 |
+| state nodes with `sync` | 42 | 21 | 5 | 18 |
+| `guarded_by` | 0 | 4 | 0 | 0 |
+| … `fresh` (writes) | 62 | 2 | 6 | 0 |
+| race candidates | 5 | 0 | 0 | 0 |
+| … before `fresh` and the one-definition rule | 12 | 2 | 0 | 0 |
+
+Measured 2026-12-12 with engine 0.5.87, on shallow clones of each
+repository's default branch; each build took 1.0 to 5.0 s. Twelve `locked`
+edges, eight `concurrent` edges, ten `spawns` edges and ten `fresh` edges
+were read against their source, a few per repository, and each said what the
+code does (a `defer c.lock.RUnlock()` at the top of `Client.R`, RestSharp's
+`[MethodImpl(MethodImplOptions.Synchronized)]`, ripgrep's
+`self.inner.compiled.write()` guard held to the end of its loop body,
+resty's `cc := new(Client); *cc = *c` before `cc.isClosed = false`). Against
+engine 0.5.86 no edge or node of the four graphs went missing or changed
+(74,783 edges, 19,396 nodes) and no node moved to another community; what is
+new is the keys above and the `spawns` edges, and an update still writes the
+graph a full build does (`incremental_check.py`, five edits each).
+
+The candidates are leads, and on these four none was a race on reading. The
+first reading gave twelve in resty and two in retrofit, and two rules came
+from them. Six of resty's were a `Host` that `WeightedRoundRobin.Refresh`
+fills in after `hc := new(Host)`, a copy nothing else sees yet, published
+under the lock: that is `fresh`. retrofit's two (`CallCallback.terminated`,
+written and read by `onResponse` alone) are why a field one definition
+touches counts only when that definition runs beside itself. The five left
+in resty are `MultipartField`s written before the `go func()` that reads
+them, which the `go` statement orders: the engine does not read what happens
+before a spawn. Also without an edge: which lock is held, a lock its caller
+took, a callback a library runs on another thread without a spawn written in
+the code (an executor field named `service`, a `Runnable` class, `extends
+Thread`), a fresh local reassigned later and aliases. The other languages
+are read since then, below.
+
+resty's `locked` count was 382 before a release on a path that leaves (`if
+err != nil { mu.Unlock(); return err }`) stopped ending the lock for the
+statements after it: the six edges it added were each read against the
+source. In C and C++:
+
+| | nginx (C) | leveldb (C++) | cpr (C++) | hiredis (C) | cJSON (C) |
+|---|--:|--:|--:|--:|--:|
+| state edges | 40,115 | 3,825 | 4,564 | 1,671 | 1,110 |
+| … `locked` | 772 | 176 | 127 | 0 | 0 |
+| `spawns` edges | 1 | 2 | 21 | 0 | 0 |
+| state nodes with `sync` | 55 | 41 | 15 | 0 | 0 |
+| `guarded_by` | 0 | 44 | 0 | 0 | 0 |
+| race candidates | 51 | 0 | 41 | 0 | 0 |
+
+Measured 2026-12-13 with engine 0.5.87. nginx's one spawn is its thread
+pool (`ngx_thread_pool_init` → `ngx_thread_pool_cycle`); its workers are
+processes, and a task's handler, which `ngx_thread_task_post` runs from a
+struct field, is not read. Its first reading put `ngx_time_update`'s writes
+at the top, unlocked: they are under `if (!ngx_trylock(&ngx_time_lock))
+return;`, and the thread pool's queue under `if (ngx_thread_mutex_lock(…) !=
+NGX_OK) return NULL;`, which is why such an `if` holds its lock after it.
+What is left there is reached through `ngx_notify(ngx_thread_pool_handler)`,
+a callback the event loop runs, which the walk of 4 calls follows as if the
+thread ran it. leveldb's background work is started through
+`env_->Schedule(&DBImpl::BGWork, this)`, a callback the engine does not read
+as a spawn, so none of its state is reached from a thread.
+
+The seven other languages ([section 68](engine-rules.md#s68)) start
+threads and hold locks with library calls handed a closure: Python
+`threading.Thread(target=f)` and `with lock:`, Kotlin `thread { … }` and
+`lock.withLock { … }`, Scala `Future { … }` and `synchronized { … }`, Swift
+`queue.async { … }`, `Task { … }` and `defer { lock.unlock() }`, Ruby
+`Thread.new { … }` and `m.synchronize { … }`. An asyncio task (and a Swoole
+coroutine) shares its thread with every other: its context is `coroutine`,
+which the race candidates do not count as another thread. A Swift actor's
+property is `sync: actor`. JavaScript and PHP threads share no memory, so
+their spawns and locks are on the edges and their state is never a candidate:
+
+| | apscheduler (Python) | okhttp (Kotlin) | castor (Scala) | Alamofire (Swift) | puma (Ruby) | piscina (JS/TS) | amphp/parallel (PHP) |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| state edges | 1,171 | 13,628 | 26 | 3,364 | 2,724 | 560 | 158 |
+| … `locked` | 6 | 608 | 9 | 41 | 80 | 0 | 0 |
+| … `concurrent` | 3 | 11 | 0 | 55 | 29 | 0 | 1 |
+| `spawns` edges | 7 | 27 | 0 | 92 | 88 | 0 | 1 |
+| … `fresh` (writes) | 6 | 31 | 0 | 29 | 0 | 1 | 0 |
+| state nodes with `sync` | 4 | 112 | 4 | 8 | 15 | 0 | 0 |
+| race candidates | 1 | 20 | 0 | 19 | 55 | 0 | 0 |
+| left out as `cooperative` / `shared_nothing` | 44 | 0 | 0 | 0 | 0 | 0 | 7 |
+
+Measured 2026-12-13 with engine 0.5.87. Against the build before, only
+`spawns` edges were added, and resty, RestSharp and ripgrep did not change.
+Read against the source, a few per repository: okhttp's `toEvict.withLock {
+… }`, puma's `with_mutex do … end` (its own wrapper of `@mutex.synchronize`),
+Alamofire's `lock.around { … }` inside `Protected`, castor's `synchronized`,
+apscheduler's `with self._lock:` and `tg.start_soon(…)`, amphp's
+`$runtime->run(function (…) { … })`. Alamofire's top candidate, `Request.error`,
+is a computed property whose setter writes through `Protected`'s lock: the
+engine reads the property, not the store behind it.
+
+A lock taken somewhere other than the site counts too ([section
+70](engine-rules.md#s70)): a call made under a lock is `locked`, and what a
+function only ever called so touches holds it (`caller_locked`); a function
+that runs a closure it takes under its own lock (`Protected.write { … }`,
+puma's `with_mutex`, Ruby's `@m.synchronize { yield }`) makes what the
+closure touches `locked`. The race candidates go from 19 to 8 on Alamofire
+and from 55 to 51 on puma; on the others they do not change.
+
+A method call says what it is called on ([section
+71](engine-rules.md#s71)): `receiver: "new"` when the object was made just
+before it (`Builder().parse(s)`, a chain on one, a fresh local, what a factory
+such as `newBuilder()` makes), `receiver: "self"` when it is the caller's own.
+A builder method only ever called so touches a builder no other thread sees,
+and its fields' accesses do not count (`confined`). In Kotlin a name written
+alone as an argument is now read as the value it is, never a function
+(`append(host)` beside `fun host(h)`), and a named argument's label as no value.
+On okhttp the candidates go from 20 to 18; the rest of the builders are still
+reached through locals assigned from a factory, which the engine does not read.
+
+A write through a local that holds a new object is `fresh` in these
+languages too ([section 69](engine-rules.md#s69)): `new T(…)` in JavaScript,
+PHP and Scala, a literal, and in Python, Kotlin and Swift a call `T(…)` of a
+class of the same file or of a name in CapWords. A local used inside a
+closure written after it (in every language) is no longer fresh, since the
+closure can run once the object has been handed on. Ruby writes a field
+only through its own methods (`b.n = 1` calls `n=`), so nothing there is
+fresh. The candidates above did not change: okhttp's `HttpUrl.Builder`
+fields are written fresh in `newBuilder()`, and also through `this` in the
+builder's own methods, which a local cannot say.
+
 ### HTTP routes and requests
 
 A frontend's `fetch('/api/v1/users/42')` and the FastAPI handler it reaches

@@ -418,8 +418,10 @@ pub fn detect<N: NodeView, L: crate::graph::links::LinkSource + ?Sized>(
         // a method written for a base's method repeats what the type's
         // `inherits` / `implements` edge weighs
         // (a document naming code describes it: it is no part of it)
+        // (a spawn repeats the call or the function value beside it)
         let derived = rel == crate::coupling::RELATION
             || rel == crate::docs::link::RELATION
+            || rel == crate::concurrency::RELATION
             || (rel == "dispatches_to" && matches!(e.context(), Some("override" | "protocol")));
         if derived {
             continue;

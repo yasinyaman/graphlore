@@ -106,6 +106,7 @@ question and explores from there.
 | You ask | The tool behind the answer |
 |---|---|
 | "What breaks if I change `X`?" | `graphlore_impact` |
+| "Where does the value `X` writes end up?" | `graphlore_impact(relations="dataflow")` |
 | "Where are failed requests retried?" | `graphlore_locate` |
 | "How does a click on Pay reach the database?" | `graphlore_path` |
 | "Which endpoints does nothing in this repository call?" | `graphlore_routes` |
@@ -174,7 +175,7 @@ helps a model pick the right tool.
 | `graphlore_build` | Build or update the graph with graphlore's native engine |
 | `graphlore_project` | Show or switch the project directory the server reads |
 
-`GRAPHLORE_TOOLSET=full` exposes all 33: structure review (cycles, layer rules,
+`GRAPHLORE_TOOLSET=full` exposes all 34: structure review (cycles, layer rules,
 bridges, dead-code candidates, same-named symbols, duplication, PageRank),
 framework routes and package API usage, tests for a symbol, signatures, git
 diffs, community naming, natural-language queries and paths between nodes. The
@@ -285,7 +286,7 @@ their web frameworks, with no extra to install.
 
 ### Why do I see only 12 tools?
 
-`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 33.
+`lean` is the default surface. Set `GRAPHLORE_TOOLSET=full` for all 34.
 
 ### How does the graph stay up to date?
 

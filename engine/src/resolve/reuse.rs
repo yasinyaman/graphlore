@@ -40,6 +40,7 @@ pub struct StoredEdge {
     #[serde(deserialize_with = "crate::cache::static_str")]
     pub context: crate::facts::Context,
     pub runs: Option<Runs>,
+    pub sync: u8,
 }
 
 /// What one file's resolution gave and read.
