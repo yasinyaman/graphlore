@@ -336,9 +336,9 @@ pub struct DefRare {
     /// as written (`Response`, `true` of `AsyncWrapper<Response, true>`):
     /// what picks one of the template's specializations.
     pub alias_args: Vec<String>,
-    /// Go, Java, C#, Rust, C, C++: the synchronization a state's declaration writes
+    /// The synchronization a state's declaration writes
     /// (`mutex`, `atomic`, `channel`, `concurrent`, `once`, `thread_local`,
-    /// `volatile`; `concurrency::sync_of`).
+    /// `volatile`, `actor`; `concurrency::sync_of`).
     pub sync: Option<String>,
     /// Java `@GuardedBy("lock")`: the lock that guards the field.
     pub guarded_by: Option<String>,
@@ -1829,7 +1829,7 @@ pub struct FileFacts {
     /// the type each table is made of (its last name, as written) and the table.
     #[serde(default)]
     pub orm_tables: Vec<(String, String)>,
-    /// Go, Java, C#, Rust, C, C++: the byte ranges that run on another thread, under
+    /// The byte ranges that run on another thread, under
     /// a lock or in unsafe code, and that name a function handed to a spawn
     /// (`concurrency::SPAWNED`, …), in the walk's order.
     #[serde(default)]

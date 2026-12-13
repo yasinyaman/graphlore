@@ -31,7 +31,7 @@ graph.json analysis tools:
                            hangs by one link (files, directories or nodes)
   - graphlore_surprises  : unexpected cross-domain connections, shared state, co-change
   - graphlore_race_candidates: state touched from another thread, written, and not
-                          always under a lock (Go, Java, C#, Rust, C, C++): data-race leads
+                          always under a lock: data-race leads
   - graphlore_communities: Leiden community summaries
   - graphlore_search     : node name/label search
   - graphlore_neighbors  : 1-hop neighbors of a node
@@ -164,6 +164,7 @@ from .graph import (  # noqa: F401  (re-exported for the tools + tests)
     _IMPORT_RELATIONS,
     _NON_DEPENDENCY_RELATIONS,
     _PAYLOAD_ENVELOPE_CHARS,
+    _SHARED_NOTHING,
     _SPAWN_RELATIONS,
     _STATE_KINDS,
     _STATE_RELATIONS,
@@ -3986,7 +3987,9 @@ def graphlore_surprises(limit: int = 10, as_json: bool = False, scope: str = "")
 # what they are not.
 # How race_candidates names the languages it reads.
 _RACE_LANGUAGE_NAMES = {"c": "C", "cpp": "C++", "csharp": "C#", "go": "Go", "java": "Java",
-                        "rust": "Rust"}
+                        "javascript": "JavaScript", "kotlin": "Kotlin", "php": "PHP",
+                        "python": "Python", "ruby": "Ruby", "rust": "Rust", "scala": "Scala",
+                        "swift": "Swift", "tsx": "TSX", "typescript": "TypeScript"}
 _RACE_NOTE = (
     "Candidates from the syntax, not races found: a site is concurrent when it is "
     "written in a spawned closure or its function runs on another thread (a spawned "
@@ -3998,16 +4001,17 @@ _RACE_NOTE = (
 
 @_tool(annotations=ToolAnnotations(title="Data-race candidates", read_only_hint=True))
 def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str = "") -> str:
-    """Data-race leads in Go, Java, C#, Rust, C and C++: state written, touched from another thread.
+    """Data-race leads: state written somewhere and touched from another thread.
 
     A row is a variable or field touched by code on another thread, written
     somewhere and not always under a lock: ``why``, ``score`` / ``strength`` and
     ``sites``, each definition touching it with ``access``, ``concurrent``
     (goroutine / thread / task / request; ``via`` when reached through calls),
     ``locked`` and ``unsafe``. State declared with a mutex, atomic, channel,
-    concurrent collection, once or thread-local type, or ``@GuardedBy``, is
-    counted in ``left_out``. Needs a graph of engine schema 8 or later. Leads
-    to check, not findings.
+    concurrent collection, once, thread-local or actor, or ``@GuardedBy``, a
+    coroutine's (asyncio), and JavaScript / PHP state (no shared memory) are
+    counted in ``left_out``. Needs engine schema 8 or later. Leads to check,
+    not findings.
 
     Args:
         limit: Rows listed, strongest first; ``total`` is how many there are.
@@ -4052,6 +4056,18 @@ def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str
         and str(n.get("language", "")) not in _CONCURRENCY_LANGUAGES})
     payload["languages_not_read"] = unread
     read_names = ", ".join(_RACE_LANGUAGE_NAMES[k] for k in sorted(_CONCURRENCY_LANGUAGES))
+    state_langs = {str(n.get("language", "")) for n in view.nodes
+                   if str(n.get("kind", "")).lower() in _STATE_KINDS and n.get("language")}
+    if not rows and state_langs and state_langs <= _SHARED_NOTHING:
+        names = ", ".join(_RACE_LANGUAGE_NAMES[k] for k in sorted(state_langs))
+        text = [
+            f"No data-race candidates, and this graph could give none: its state is {names} "
+            "code, whose threads share no memory (a JavaScript worker has its own heap, "
+            "bar a SharedArrayBuffer; PHP shares nothing between requests and "
+            "ext-parallel copies what it hands a thread). Spawns and locks are still "
+            "on the graph's edges.",
+        ]
+        return _fmt(payload, as_json, _with_note("\n".join(text), view))
     if not rows and unread and not any(
             str(n.get("language", "")) in _CONCURRENCY_LANGUAGES for n in view.nodes):
         text = [
@@ -4063,7 +4079,7 @@ def graphlore_race_candidates(limit: int = 20, as_json: bool = False, scope: str
         return _fmt(payload, as_json, _with_note("\n".join(text), view))
     if not rows:
         text = [
-            f"No data-race candidates: no {read_names} state is written and "
+            "No data-race candidates: no state is written and "
             "touched from another thread without a lock everywhere"
             + (f" ({', '.join(f'{n} {k}' for k, n in sorted(skipped.items()))} left out)"
                if skipped else "") + ".",

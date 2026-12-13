@@ -1032,7 +1032,8 @@ them, which the `go` statement orders: the engine does not read what happens
 before a spawn. Also without an edge: which lock is held, a lock its caller
 took, a callback a library runs on another thread without a spawn written in
 the code (an executor field named `service`, a `Runnable` class, `extends
-Thread`), a fresh local reassigned later, aliases, and every other language.
+Thread`), a fresh local reassigned later and aliases. The other languages
+are read since then, below.
 
 resty's `locked` count was 382 before a release on a path that leaves (`if
 err != nil { mu.Unlock(); return err }`) stopped ending the lock for the
@@ -1060,6 +1061,37 @@ a callback the event loop runs, which the walk of 4 calls follows as if the
 thread ran it. leveldb's background work is started through
 `env_->Schedule(&DBImpl::BGWork, this)`, a callback the engine does not read
 as a spawn, so none of its state is reached from a thread.
+
+The seven other languages ([section 68](engine-rules.md#s68)) start
+threads and hold locks with library calls handed a closure: Python
+`threading.Thread(target=f)` and `with lock:`, Kotlin `thread { … }` and
+`lock.withLock { … }`, Scala `Future { … }` and `synchronized { … }`, Swift
+`queue.async { … }`, `Task { … }` and `defer { lock.unlock() }`, Ruby
+`Thread.new { … }` and `m.synchronize { … }`. An asyncio task (and a Swoole
+coroutine) shares its thread with every other: its context is `coroutine`,
+which the race candidates do not count as another thread. A Swift actor's
+property is `sync: actor`. JavaScript and PHP threads share no memory, so
+their spawns and locks are on the edges and their state is never a candidate:
+
+| | apscheduler (Python) | okhttp (Kotlin) | castor (Scala) | Alamofire (Swift) | puma (Ruby) | piscina (JS/TS) | amphp/parallel (PHP) |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| state edges | 1,171 | 13,628 | 26 | 3,364 | 2,724 | 560 | 158 |
+| … `locked` | 6 | 608 | 9 | 41 | 80 | 0 | 0 |
+| … `concurrent` | 3 | 11 | 0 | 55 | 29 | 0 | 1 |
+| `spawns` edges | 7 | 27 | 0 | 92 | 88 | 0 | 1 |
+| state nodes with `sync` | 4 | 112 | 4 | 8 | 15 | 0 | 0 |
+| race candidates | 1 | 20 | 0 | 19 | 55 | 0 | 0 |
+| left out as `cooperative` / `shared_nothing` | 44 | 0 | 0 | 0 | 0 | 0 | 7 |
+
+Measured 2026-12-13 with engine 0.5.87. Against the build before, only
+`spawns` edges were added, and resty, RestSharp and ripgrep did not change.
+Read against the source, a few per repository: okhttp's `toEvict.withLock {
+… }`, puma's `with_mutex do … end` (its own wrapper of `@mutex.synchronize`),
+Alamofire's `lock.around { … }` inside `Protected`, castor's `synchronized`,
+apscheduler's `with self._lock:` and `tg.start_soon(…)`, amphp's
+`$runtime->run(function (…) { … })`. Alamofire's top candidate, `Request.error`,
+is a computed property whose setter writes through `Protected`'s lock: the
+engine reads the property, not the store behind it.
 
 ### HTTP routes and requests
 

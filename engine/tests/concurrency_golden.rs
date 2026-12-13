@@ -346,21 +346,197 @@ fn cpp_threads_guards_and_guarded_fields() {
 }
 
 #[test]
-fn other_languages_carry_no_concurrency_keys() {
+fn python_threads_executors_tasks_and_locks() {
     let g = build(
         "python",
         &[(
             "app.py",
-            "import threading\n\nhits = 0\nlock = threading.Lock()\n\n\
-             def work():\n    global hits\n    with lock:\n        hits += 1\n\n\
-             def spawn():\n    threading.Thread(target=work).start()\n",
+            "import asyncio\nimport queue\nimport threading\n\n\
+             hits = 0\ntotal = 0\nafter = 0\nticks = 0\nseen = 0\n\
+             lock = threading.Lock()\nrlock = threading.RLock()\njobs = queue.Queue()\n\
+             local = threading.local()\n\n\
+             def work():\n    global hits\n    hits += 1\n\n\
+             def spawn(ex):\n    threading.Thread(target=work).start()\n    ex.submit(work)\n\n\
+             def closure():\n    threading.Thread(target=lambda: print(ticks)).start()\n\n\
+             def guarded():\n    global total\n    with lock:\n        total = 1\n\n\
+             def paired():\n    global after, seen\n    rlock.acquire()\n    seen = 1\n    rlock.release()\n    after = 2\n\n\
+             async def tick():\n    global ticks\n    ticks += 1\n\n\
+             async def main():\n    asyncio.create_task(tick())\n",
         )],
     );
-    for e in g["links"].as_array().unwrap() {
-        assert!(e.get("concurrent").is_none() && e.get("locked").is_none(), "{e}");
-        assert_ne!(e["relation"], "spawns");
-    }
-    assert!(g["nodes"].as_array().unwrap().iter().all(|n| n.get("sync").is_none()));
+    // the target of a thread and a function handed to an executor
+    assert_eq!(spawns(&g, "spawn()", "work()").as_deref(), Some("thread"));
+    // a lambda handed to a thread runs on it
+    assert_eq!(keys(&g, "closure()", "reads", "ticks"), (Some("thread".into()), false, false));
+    // `with lock:` and acquire … release
+    assert_eq!(keys(&g, "guarded()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "seen"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "after"), (None, false, false));
+    // an asyncio task: one thread runs every task in turn
+    assert_eq!(spawns(&g, "main()", "tick()").as_deref(), Some("coroutine"));
+    assert_eq!(sync(&g, "lock").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "rlock").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "jobs").as_deref(), Some("channel"));
+    assert_eq!(sync(&g, "local").as_deref(), Some("thread_local"));
+    assert_eq!(sync(&g, "hits"), None);
+}
+
+#[test]
+fn kotlin_threads_coroutines_and_synchronized() {
+    let g = build(
+        "kotlin",
+        &[(
+            "A.kt",
+            "import java.util.concurrent.atomic.AtomicInteger\n\
+             import java.util.concurrent.locks.ReentrantLock\n\
+             import kotlin.concurrent.thread\n\n\
+             class Counter {\n    var hits = 0\n    var total = 0\n    var after = 0\n    var seen = 0\n    var step = 0\n\
+             \x20   @Volatile var flag = false\n    val ops = AtomicInteger()\n    val lock = ReentrantLock()\n\
+             \x20   val config by lazy { 1 }\n\n\
+             \x20   fun spawn() {\n        thread { hits++ }\n    }\n\n\
+             \x20   fun launchIt(scope: CoroutineScope) {\n        scope.launch { step++ }\n    }\n\n\
+             \x20   fun guarded() {\n        synchronized(this) { total = 1 }\n    }\n\n\
+             \x20   fun withIt() {\n        lock.withLock { seen = 1 }\n    }\n\n\
+             \x20   fun paired() {\n        lock.lock()\n        try {\n            after = 1\n        } finally {\n            lock.unlock()\n        }\n        step = 2\n    }\n\n\
+             \x20   @Synchronized\n    fun whole() {\n        hits = 3\n    }\n}\n",
+        )],
+    );
+    assert_eq!(keys(&g, "spawn()", "writes", "hits"), (Some("thread".into()), false, false));
+    assert_eq!(keys(&g, "launchIt()", "writes", "step"), (Some("task".into()), false, false));
+    assert_eq!(keys(&g, "guarded()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "withIt()", "writes", "seen"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "after"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "step"), (None, false, false));
+    assert_eq!(keys(&g, "whole()", "writes", "hits"), (None, true, false));
+    assert_eq!(sync(&g, "flag").as_deref(), Some("volatile"));
+    assert_eq!(sync(&g, "ops").as_deref(), Some("atomic"));
+    assert_eq!(sync(&g, "lock").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "config").as_deref(), Some("once"));
+    assert_eq!(sync(&g, "hits"), None);
+}
+
+#[test]
+fn scala_futures_threads_and_synchronized() {
+    let g = build(
+        "scala",
+        &[(
+            "A.scala",
+            "import java.util.concurrent.atomic.AtomicLong\nimport scala.collection.concurrent.TrieMap\n\n\
+             class Counter {\n  var hits = 0\n  var total = 0\n  var after = 0\n  var step = 0\n\
+             \x20 @volatile var flag = false\n  val ops = new AtomicLong()\n  val seen = TrieMap.empty[String, Int]\n\
+             \x20 lazy val config = 1\n\n\
+             \x20 def spawn(): Unit = {\n    Future { hits += 1 }\n  }\n\n\
+             \x20 def thread(): Unit = {\n    new Thread(() => step += 1).start()\n  }\n\n\
+             \x20 def guarded(): Unit = {\n    this.synchronized { total = 1 }\n  }\n\n\
+             \x20 def paired(lock: java.util.concurrent.locks.Lock): Unit = {\n    lock.lock()\n    after = 1\n    lock.unlock()\n    step = 2\n  }\n}\n",
+        )],
+    );
+    assert_eq!(keys(&g, "spawn()", "writes", "hits"), (Some("task".into()), false, false));
+    assert_eq!(keys(&g, "thread()", "writes", "step"), (Some("thread".into()), false, false));
+    assert_eq!(keys(&g, "guarded()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "after"), (None, true, false));
+    assert_eq!(sync(&g, "flag").as_deref(), Some("volatile"));
+    assert_eq!(sync(&g, "ops").as_deref(), Some("atomic"));
+    assert_eq!(sync(&g, "seen").as_deref(), Some("concurrent"));
+    assert_eq!(sync(&g, "config").as_deref(), Some("once"));
+    assert_eq!(sync(&g, "hits"), None);
+}
+
+#[test]
+fn swift_dispatch_tasks_locks_and_actors() {
+    let g = build(
+        "swift",
+        &[(
+            "A.swift",
+            "import Foundation\n\n\
+             final class Counter {\n    var hits = 0\n    var total = 0\n    var after = 0\n    var seen = 0\n    var step = 0\n\
+             \x20   let lock = NSLock()\n    let queue = DispatchQueue(label: \"q\")\n\n\
+             \x20   func spawn() {\n        DispatchQueue.global().async { self.hits += 1 }\n    }\n\n\
+             \x20   func task() {\n        Task { self.step += 1 }\n    }\n\n\
+             \x20   func guarded() {\n        lock.withLock { self.total = 1 }\n    }\n\n\
+             \x20   func onQueue() {\n        queue.sync { self.seen = 1 }\n    }\n\n\
+             \x20   func around() {\n        try? lock.around { self.total = 2 }\n    }\n\n\
+             \x20   func deferred() {\n        lock.lock()\n        defer { lock.unlock() }\n        self.after = 1\n    }\n\n\
+             \x20   func paired() {\n        lock.lock()\n        self.seen = 2\n        lock.unlock()\n        self.step = 2\n    }\n}\n\n\
+             actor Store {\n    var items = 0\n}\n",
+        )],
+    );
+    assert_eq!(keys(&g, "spawn()", "writes", "hits"), (Some("thread".into()), false, false));
+    assert_eq!(keys(&g, "task()", "writes", "step"), (Some("task".into()), false, false));
+    assert_eq!(keys(&g, "guarded()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "onQueue()", "writes", "seen"), (None, true, false));
+    // a closure handed to a method of a lock runs under it
+    assert_eq!(keys(&g, "around()", "writes", "total"), (None, true, false));
+    assert_eq!(keys(&g, "deferred()", "writes", "after"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "seen"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "step"), (None, false, false));
+    assert_eq!(sync(&g, "lock").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "items").as_deref(), Some("actor"));
+    assert_eq!(sync(&g, "hits"), None);
+}
+
+#[test]
+fn ruby_threads_and_synchronize() {
+    let g = build(
+        "ruby",
+        &[(
+            "a.rb",
+            "class Counter\n  def initialize\n    @hits = 0\n    @total = 0\n    @after = 0\n    @step = 0\n\
+             \x20   @mutex = Mutex.new\n    @jobs = Queue.new\n    @ops = Concurrent::AtomicFixnum.new\n  end\n\n\
+             \x20 def spawn\n    Thread.new { @hits += 1 }\n  end\n\n\
+             \x20 def guarded\n    @mutex.synchronize { @total = 1 }\n  end\n\n\
+             \x20 def helper\n    with_mutex do\n      @total = 2\n    end\n  end\n\n\
+             \x20 def paired\n    @mutex.lock\n    @after = 1\n    @mutex.unlock\n    @step = 2\n  end\nend\n",
+        )],
+    );
+    assert_eq!(keys(&g, "spawn()", "writes", "@hits"), (Some("thread".into()), false, false));
+    assert_eq!(keys(&g, "guarded()", "writes", "@total"), (None, true, false));
+    // a block handed to a method named after a lock
+    assert_eq!(keys(&g, "helper()", "writes", "@total"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "@after"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "@step"), (None, false, false));
+    assert_eq!(sync(&g, "@mutex").as_deref(), Some("mutex"));
+    assert_eq!(sync(&g, "@jobs").as_deref(), Some("channel"));
+    assert_eq!(sync(&g, "@ops").as_deref(), Some("atomic"));
+    assert_eq!(sync(&g, "@hits"), None);
+}
+
+#[test]
+fn javascript_locks_and_no_spawn_for_a_worker() {
+    let g = build(
+        "javascript",
+        &[(
+            "a.js",
+            "let hits = 0;\nlet total = 0;\n\n\
+             function start() {\n  const w = new Worker('./w.js');\n  hits++;\n}\n\n\
+             async function guarded() {\n  await navigator.locks.request('x', async () => { total = 1; });\n}\n",
+        )],
+    );
+    // a Worker runs a file in its own memory: no spawn of this file's code
+    assert!(g["links"].as_array().unwrap().iter().all(|e| e["relation"] != "spawns"));
+    assert_eq!(keys(&g, "start()", "writes", "hits"), (None, false, false));
+    assert_eq!(keys(&g, "guarded()", "writes", "total"), (None, true, false));
+}
+
+#[test]
+fn php_parallel_coroutines_and_locks() {
+    let g = build(
+        "php",
+        &[(
+            "a.php",
+            "<?php\nclass Counter {\n    public int $hits = 0;\n    public int $total = 0;\n    public int $after = 0;\n\n\
+             \x20   public function spawn($runtime) {\n        $runtime->run(function () { $this->hits++; });\n    }\n\n\
+             \x20   public function coroutine() {\n        go(function () { $this->total++; });\n    }\n\n\
+             \x20   public function paired($lock) {\n        $lock->lock();\n        $this->after = 1;\n        $lock->unlock();\n        $this->hits = 2;\n    }\n}\n",
+        )],
+    );
+    assert_eq!(keys(&g, "spawn()", "writes", "hits"), (Some("thread".into()), false, false));
+    assert_eq!(
+        keys(&g, "coroutine()", "writes", "total"),
+        (Some("coroutine".into()), false, false)
+    );
+    assert_eq!(keys(&g, "paired()", "writes", "after"), (None, true, false));
+    assert_eq!(keys(&g, "paired()", "writes", "hits"), (None, false, false));
 }
 
 /// Whether `source -writes-> target` says `fresh`: it writes through a local

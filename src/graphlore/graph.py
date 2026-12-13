@@ -674,10 +674,17 @@ def _with_written_by(edges: list[dict]) -> list[dict]:
 # --- concurrency -------------------------------------------------------------
 
 # The languages whose concurrency the native engine reads (`engine/src/concurrency.rs`).
-_CONCURRENCY_LANGUAGES = frozenset({"go", "java", "csharp", "rust", "c", "cpp"})
+_CONCURRENCY_LANGUAGES = frozenset({
+    "python", "javascript", "typescript", "tsx", "go", "java", "kotlin", "scala", "csharp",
+    "rust", "swift", "c", "cpp", "ruby", "php"})
+# Languages whose threads share no memory: a JavaScript worker has its own
+# heap (bar a SharedArrayBuffer), PHP serves each request with nothing shared
+# and ext-parallel copies what it hands a thread. Their spawns and locks are
+# read; their state is never a race candidate.
+_SHARED_NOTHING = frozenset({"javascript", "typescript", "tsx", "php"})
 # Where `volatile` makes a store visible to other threads (in C and C++ it
 # does not: it is no synchronization there).
-_VOLATILE_SYNCS = frozenset({"java", "csharp"})
+_VOLATILE_SYNCS = frozenset({"java", "csharp", "kotlin", "scala"})
 # How far calls are followed from a function that runs on another thread
 # (a spawned function, a web route's handler) to the code it runs there.
 _RACE_HOPS = 4
@@ -689,7 +696,8 @@ def _concurrent_defs(
     """Each definition that runs on another thread, goroutine or task, with how:
     a `spawns` edge's target, a web route's handler (a server runs each request
     on its own), and what those call within `_RACE_HOPS` hops (calls, function
-    values, dispatch). Value: `{"entry", "ctx", "by", "hops"}`, the nearest."""
+    values, dispatch). Value: `{"entry", "ctx", "by", "hops"}`, the nearest, a
+    thread before a coroutine (which shares its thread with the others)."""
     entries: dict[str, dict[str, Any]] = {}
     for e in edges:
         rel = _rel(e)
@@ -700,7 +708,8 @@ def _concurrent_defs(
         if rel in _SPAWN_RELATIONS:
             entries.setdefault(t, {"entry": t, "ctx": e.get("context") or "thread",
                                    "by": s, "hops": 0})
-        elif rel == "handles" and str(n.get("language", "")) in _CONCURRENCY_LANGUAGES:
+        elif rel == "handles" and str(n.get("language", "")) in (
+                _CONCURRENCY_LANGUAGES - _SHARED_NOTHING):
             entries.setdefault(t, {"entry": t, "ctx": "request", "by": s, "hops": 0})
     if not entries:
         return {}
@@ -710,7 +719,8 @@ def _concurrent_defs(
         how = entries[start]
         for node, hops in _hop_distances(adj, start, _RACE_HOPS).items():
             got = out.get(node)
-            if got is None or hops < got["hops"]:
+            if got is None or ((how["ctx"] == "coroutine", hops)
+                               < (got["ctx"] == "coroutine", got["hops"])):
                 out[node] = {**how, "hops": hops}
     return out
 
@@ -719,16 +729,18 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
     """State that code on another thread touches, written somewhere, and not
     always under a lock: candidates to read for a data race, strongest first.
 
-    A state node of Go, Java, C# or Rust is a candidate when (1) some
-    definition writes it, (2) some access is concurrent: the site runs in a
-    spawned closure (`concurrent` on the edge), or its definition runs on
-    another thread (`_concurrent_defs`), (3) not every access holds a lock
+    A state node is a candidate when (1) some definition writes it, (2) some
+    access is concurrent: the site runs in a spawned closure (`concurrent` on
+    the edge), or its definition runs on another thread (`_concurrent_defs`);
+    a coroutine (`coroutine`: asyncio, trio, a Swoole coroutine) shares its
+    thread with the others and is no such access, (3) not every access holds a lock
     (`locked` on every edge: Eraser's lockset, as one boolean) and (4) its
     declaration does not synchronize it (`sync`: a mutex, an atomic, a
     channel, a concurrent collection, a once, a thread-local) nor name its
     guard (`guarded_by`). A `volatile` state counts only when a write is more
     than a plain store (`x++`, `x += 1`); a Rust state only when a write is
-    unsafe code (the borrow checker rules out the rest). A write through a
+    unsafe code (the borrow checker rules out the rest). JavaScript /
+    TypeScript and PHP state never is: their threads share no memory. A write through a
     local holding an object made in its function and handed nowhere yet
     (`fresh`) touches nothing shared and is not counted. A field touched by
     one definition alone counts only when that definition runs beside
@@ -763,17 +775,30 @@ def _race_candidates(nodes: list[dict], edges: list[dict]) -> tuple[list[dict], 
                  and (test_state or not _in_test_code(byid[d]))]
 
         def concurrent(u: tuple[str, str, dict]) -> bool:
+            # on another thread: a coroutine (asyncio, a Swoole coroutine)
+            # shares its thread with every other, and is interleaved only
+            # where it waits
+            site = u[2].get("concurrent")
+            how = conc.get(u[0], {}).get("ctx")
+            return (bool(site) and site != "coroutine") or (how is not None and how != "coroutine")
+
+        def cooperative(u: tuple[str, str, dict]) -> bool:
             return bool(u[2].get("concurrent")) or u[0] in conc
 
-        def counts(us: list[tuple[str, str, dict]]) -> bool:
-            return any(u[1] == "writes" for u in us) and any(concurrent(u) for u in us)
+        def counts(us: list[tuple[str, str, dict]], on=concurrent) -> bool:
+            return any(u[1] == "writes" for u in us) and any(on(u) for u in us)
 
         # a write through a local that holds an object made there and handed
         # nowhere yet (`fresh`) touches what no other thread sees
         uses = [u for u in every if not (u[1] == "writes" and u[2].get("fresh"))]
         if not counts(uses):
-            if counts(every):
+            if counts(uses, cooperative):
+                skip("cooperative")
+            elif counts(every):
                 skip("fresh_writes")
+            continue
+        if lang in _SHARED_NOTHING:
+            skip("shared_nothing")
             continue
         writes = [u for u in uses if u[1] == "writes"]
         hot = [u for u in uses if concurrent(u)]

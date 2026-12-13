@@ -11023,6 +11023,12 @@ fn read_at(m: &dyn LanguageModule, root: Node, src: &[u8], facts: &mut FileFacts
             };
             let (sync, guarded) =
                 crate::concurrency::sync_of(crate::concurrency::declaration_of(node), src);
+            // (a Swift actor's property: isolated, one task at a time)
+            let sync = sync.or_else(|| {
+                (facts.lang == Some(crate::lang::Lang::Swift)
+                    && crate::concurrency::actor_isolated(node, src))
+                .then_some("actor")
+            });
             if sync.is_some() || guarded.is_some() {
                 let r = d.rare_mut();
                 r.sync = sync.map(str::to_string);

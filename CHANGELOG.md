@@ -7,6 +7,22 @@ All notable changes to this project are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- **Concurrency context in every language the engine reads** (native engine
+  0.5.87): Python, Kotlin, Scala, Swift, Ruby, JavaScript / TypeScript and
+  PHP join Go, Java, C#, Rust, C and C++. Threads, tasks and locks written as
+  library calls handed a closure (`threading.Thread(target=f)`, `with lock:`,
+  `thread { … }`, `lock.withLock { … }`, `Future { … }`, `synchronized { … }`,
+  `queue.async { … }`, `Task { … }`, `defer { lock.unlock() }`,
+  `Thread.new { … }`, `m.synchronize { … }`, `$runtime->run(fn)`) give
+  `spawns` edges and `concurrent` / `locked` keys, and their synchronizing
+  types `sync`; a Swift actor's property is `sync: actor`. An asyncio, trio
+  or anyio task and a Swoole coroutine are a new context, `coroutine`, which
+  `graphlore_race_candidates` does not count as another thread
+  (`cooperative`); JavaScript and PHP threads share no memory, so their state
+  is never a candidate (`shared_nothing`), and the reply says so. Kotlin and
+  Scala `volatile` counts as Java's does. On okhttp, puma and Alamofire, 20,
+  55 and 19 candidates; `languages_not_read` is now empty for every language
+  the engine parses.
 - **Concurrency context on shared state, in Go, Java, C# and Rust (native
   engine 0.5.87, graph schema 8).** The engine reads off the syntax where code
   runs on another goroutine, thread or task (`go func(){…}()`, `go worker()`,

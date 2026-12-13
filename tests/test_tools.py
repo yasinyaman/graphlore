@@ -14819,14 +14819,16 @@ def _race_graph(schema=8):
         state("cfg", "cfg", "rust", "lib.rs"),
         state("only_read", "only_read", "go", "a.go"),
         state("in_test", "in_test", "go", "a.go"),
-        state("py", "py", "python", "a.py"),
+        state("py", "py", "php", "a.php"),
+        state("ticks", "ticks", "python", "a.py"),
         state("flag", "flag", "java", "A.java", kind="property"),
         state("port", "port", "go", "b.go", kind="property"),
         fn("run", "run()", "go", "a.go"), fn("worker", "worker()", "go", "a.go"),
         fn("helper", "helper()", "go", "a.go"), fn("handler", "handler()", "go", "b.go"),
         fn("other", "other()", "go", "b.go"), fn("jrun", ".run()", "java", "A.java"),
         fn("rrun", "rrun()", "rust", "lib.rs"), fn("tst", "TestX()", "go", "a_test.go"),
-        fn("pyrun", "pyrun()", "python", "a.py"), fn("jcb", ".onResponse()", "java", "A.java"),
+        fn("pyrun", "pyrun()", "php", "a.php"), fn("jcb", ".onResponse()", "java", "A.java"),
+        fn("amain", "amain()", "python", "a.py"), fn("atick", "atick()", "python", "a.py"),
         {"id": "route_get", "label": "GET /x", "type": "route", "source_file": "b.go",
          "source_location": "L2"},
     ]
@@ -14849,7 +14851,11 @@ def _race_graph(schema=8):
         e("rrun", "cfg", "writes", concurrent="thread"),
         e("worker", "only_read", "reads", "read"),
         e("tst", "in_test", "writes", concurrent="goroutine"),
+        # PHP shares no memory between threads
         e("pyrun", "py", "writes", concurrent="thread"),
+        # an asyncio task shares its thread with every other
+        e("amain", "atick", "spawns", "coroutine"), e("atick", "ticks", "writes", "augmented"),
+        e("amain", "ticks", "reads", "read"),
         # a callback's own field, touched by that callback alone, reached from a spawn
         e("run", "jcb", "spawns", "task"), e("jcb", "flag", "writes"),
         e("jcb", "flag", "reads", "read"),
@@ -14877,9 +14883,9 @@ def test_race_candidates_rank_unlocked_concurrent_writes(tmp_path, monkeypatch):
     assert by["cache"]["sites"][0]["concurrent"] == "request"
     # a lock is synchronization, not data; a write from test code does not count
     assert "in_test" not in by
-    assert got["left_out"] == {"all_locked": 1, "fresh_writes": 1, "guarded_by": 1,
-                               "one_toucher": 1, "rust_safe": 1, "sync:mutex": 1,
-                               "volatile_stores": 1}
+    assert got["left_out"] == {"all_locked": 1, "cooperative": 1, "fresh_writes": 1,
+                               "guarded_by": 1, "one_toucher": 1, "rust_safe": 1,
+                               "shared_nothing": 1, "sync:mutex": 1, "volatile_stores": 1}
     assert got["total"] == 3 and got["truncated"] is False
     text = server.graphlore_race_candidates()
     assert "3 data-race candidate(s)" in text and "goroutine via worker()" in text
@@ -14945,7 +14951,7 @@ def test_race_candidates_read_c_and_count_its_volatile_as_no_synchronization(tmp
     assert got["left_out"] == {"guarded_by": 1, "volatile_stores": 1}
     assert got["languages_not_read"] == []
 
-def test_race_candidates_say_when_the_graph_has_no_language_they_read(tmp_path, monkeypatch):
+def test_race_candidates_say_when_the_graph_shares_no_memory_or_is_not_read(tmp_path, monkeypatch):
     g = _race_graph()
     keep = {"py", "pyrun"}
     g["nodes"] = [n for n in g["nodes"] if n["id"] in keep]
@@ -14953,17 +14959,29 @@ def test_race_candidates_say_when_the_graph_has_no_language_they_read(tmp_path, 
     _write_graph(tmp_path, g)
     monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
     got = json.loads(server.graphlore_race_candidates(as_json=True))
-    assert got["candidates"] == [] and got["languages_not_read"] == ["python"]
+    assert got["candidates"] == [] and got["left_out"] == {"shared_nothing": 1}
+    assert got["languages_not_read"] == []
     text = server.graphlore_race_candidates()
-    assert "could give none" in text and "python" in text and "no evidence" in text
+    assert "could give none" in text and "PHP" in text and "share no memory" in text
 
-    # beside a language it reads, the reply names what it left unread
+    # a language the engine does not read is named as such
+    other = tmp_path / "other"
+    other.mkdir()
+    g["nodes"] = [{**n, "language": "elixir"} for n in g["nodes"]]
+    _write_graph(other, g)
+    monkeypatch.setattr(server.config, "PROJECT_DIR", other)
+    server._GRAPH_CACHE.clear()
+    got = json.loads(server.graphlore_race_candidates(as_json=True))
+    assert got["candidates"] == [] and got["languages_not_read"] == ["elixir"]
+    text = server.graphlore_race_candidates()
+    assert "could give none" in text and "elixir" in text and "no evidence" in text
+
+    # every language of the full graph is read
     full = tmp_path / "full"
     full.mkdir()
     _write_graph(full, _race_graph())
     monkeypatch.setattr(server.config, "PROJECT_DIR", full)
     server._GRAPH_CACHE.clear()
     got = json.loads(server.graphlore_race_candidates(as_json=True))
-    assert got["languages_not_read"] == ["python"] and got["candidates"]
-    text = server.graphlore_race_candidates()
-    assert "Not read for concurrency: the state of python code" in text
+    assert got["languages_not_read"] == [] and got["candidates"]
+    assert "Not read for concurrency" not in server.graphlore_race_candidates()
