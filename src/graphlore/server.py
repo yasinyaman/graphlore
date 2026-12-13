@@ -2142,6 +2142,7 @@ def graphlore_build(
     code_only: bool = False,
     verbose: bool = False,
     viz: bool = True,
+    as_json: bool = False,
 ) -> str:
     """Build or update the knowledge graph of a folder (writes graphlore-out/).
 
@@ -2163,14 +2164,14 @@ def graphlore_build(
     """
     err = _path_escapes_project(path)
     if err:
-        return err
+        return _err(err, as_json)
     refusal = engine.refusal(requested=engine.requested(), native_found=engine.available())
     if refusal:
-        return _err(refusal, False, code="engine")
+        return _err(refusal, as_json, code="engine")
     if cluster_only:
-        return _cluster_native(path, note="", viz_page=viz)
+        return _cluster_native(path, note="", viz_page=viz, as_json=as_json)
     return _build_native(path, code_only=code_only, verbose=verbose, note="", update=update,
-                         viz_page=viz)
+                         viz_page=viz, as_json=as_json)
 
 
 def _build_target(path: str) -> Path:
@@ -2798,13 +2799,13 @@ def _viz_note(analysis: dict[str, Any]) -> str:
 
 def _build_native(
     path: str, *, code_only: bool, verbose: bool, note: str, update: bool = False,
-    viz_page: bool = True,
+    viz_page: bool = True, as_json: bool = False,
 ) -> str:
     """graphlore_build: the native engine builds the graph of ``path``.
     ``update`` reuses the facts of the files unchanged since the last build."""
     target = _build_target(path)
     if not target.is_dir():
-        return _err(f"ERROR: not a directory: {target}", False)
+        return _err(f"ERROR: not a directory: {target}", as_json)
     # taken before the build: a file edited while it runs then reads as changed
     state = _pending_state(target)
     report = engine.build(
@@ -2813,7 +2814,7 @@ def _build_native(
     )
     _GRAPH_CACHE.pop(str(_graph_path()), None)
     if isinstance(report, str):
-        return _err(report, False)
+        return _err(report, as_json)
     _write_build_state(target, state)
     text = engine.render_report(report, verbose, update=update)
     # the engine's `id_collisions` are the ids it gave a suffix to keep them
@@ -2836,20 +2837,23 @@ def _build_native(
         notes.append(note)
     if notes:
         text += "\n\n" + "\n".join(notes)
-    return _fmt({"output": text, "engine": "native", "report": report}, False, text)
+    return _fmt({"output": text, "engine": "native", "report": report}, as_json, text)
 
 
-def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
+def _cluster_native(
+    path: str, *, note: str, viz_page: bool = True, as_json: bool = False,
+) -> str:
     """graphlore_build(cluster_only=True): the engine detects the communities of
     the graph on disk again."""
     target = _build_target(path)
     gp = config.out_dir(target) / "graph.json"
     if not gp.is_file():
-        return _err(f"ERROR: no graph to cluster at {gp}; run graphlore_build() first.", False)
+        return _err(f"ERROR: no graph to cluster at {gp}; run graphlore_build() first.",
+                    as_json)
     report = engine.cluster(gp, timeout=CLI_TIMEOUT)
     _GRAPH_CACHE.pop(str(_graph_path()), None)
     if isinstance(report, str):
-        return _err(report, False)
+        return _err(report, as_json)
     _keep_build_state(gp.parent)
     text = "native engine: " + engine.render_communities(report)
     if viz_page and config.viz_page():
@@ -2858,7 +2862,7 @@ def _cluster_native(path: str, *, note: str, viz_page: bool = True) -> str:
         text += "\n\n" + _viz_not_written(gp, viz_page)
     if note:
         text += "\n\n" + note
-    return _fmt({"output": text, "engine": "native", "communities": report}, False, text)
+    return _fmt({"output": text, "engine": "native", "communities": report}, as_json, text)
 
 
 def _no_communities_msg() -> str:
@@ -4563,8 +4567,11 @@ def graphlore_search(
 
 def _neighbor_rows(view: ScopeView, nid: str, labels: Any) -> list[dict[str, Any]]:
     """The 1-hop neighbours of ``nid`` in ``view``, one row per edge with its true
-    direction: production code before tests, most connected first."""
+    direction: production code before tests, most connected first. A neighbour
+    with a place in the source carries its ``file`` and ``line``, so the next
+    step can read it without another lookup."""
     adj = _adjacency(view.edges)
+    byid = {_node_id(x): x for x in view.nodes}
     es = _edge_set(view.edges)
     tests = _test_node_ids(view.nodes)
     # The adjacency is undirected; recover each edge's true orientation so an
@@ -4589,6 +4596,11 @@ def _neighbor_rows(view: ScopeView, nid: str, labels: Any) -> list[dict[str, Any
             continue
         listed.add((t, rel, out))
         row = {"node": labels.get(t, t), "relation": rel, "direction": "out" if out else "in"}
+        other = byid.get(t)
+        if other is not None and _node_file(other):
+            row["file"] = _node_file(other)
+            if _node_line(other):
+                row["line"] = _node_line(other)
         row.update(flags.get((nid, t, rel) if out else (t, nid, rel), {}))
         neigh.append(row)
     return neigh

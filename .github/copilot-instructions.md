@@ -8,6 +8,7 @@ graphlore is a Python MCP server (MCP Python SDK v2: `mcp.server.mcpserver.MCPSe
 
 - `ruff check .`, `mypy`, `pytest -q` (CI runs these on Python 3.11–3.12 with the engine built from `engine/`, not PyPI; keep code 3.11-compatible).
 - Do not run `ruff format .` across the repo: most files are not ruff-formatted and CI does not check formatting. Match the surrounding style.
+- graphlore is used on itself: ask its tools about this repository before grep, on a graph this checkout's engine built (`python benchmarks/dogfood.py`, which checks its answers); a wrong, empty or slow answer is a finding. `.graphlore-layers.json` is the module layering `graphlore_layers` checks.
 
 ## Layout
 

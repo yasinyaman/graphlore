@@ -6,7 +6,33 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+- **graphlore asked about itself: `benchmarks/dogfood.py`.** It runs this
+  checkout's graphlore, with the engine built from its own `engine/` (it
+  refuses the PyPI wheel, which carries the same version number until a
+  release), on this repository: it builds the graph, then asks questions whose
+  answers the repository states (the module layering, where a definition span
+  is found, what reaches `_resolve_in_project`, which tests exercise
+  `_frame_repo_text`, who calls `_load_graph`, a question about the
+  incremental resolver), checks each answer and prints its time and tokens.
+  `.graphlore-layers.json` writes AGENTS.md's module order down as layer
+  rules, so `graphlore_layers` and `graphlore report` check it on this
+  repository: 97 imports, no violation. AGENTS.md now says to use graphlore's
+  tools on graphlore and to treat a wrong, empty or slow answer as a finding.
+- **`graphlore_build` takes `as_json`**, like the other tools: the build's
+  report, a re-clustering and every refusal come back as one JSON object.
+
+### Fixed
+- **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The
+  refusal of a path outside the project came back as plain text, without
+  `isError`.
+
 ### Changed
+- **`graphlore_neighbors` says where each neighbor is.** A row carries the
+  neighbor's `file` and `line` when it has a place in the source, so the next
+  step can open it without another lookup (`graphlore_explain`'s connections
+  too, which share the rows). Found by `benchmarks/dogfood.py`: on graphlore
+  itself a caller came back as a bare label.
 - **The README's video, recorded again with 0.13.0 and native engine 0.5.86**,
   and a second one beside it, of code being written: omp 19.5.1 with the
   plugin adds order cancellation to the sample application in three turns

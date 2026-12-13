@@ -11,7 +11,7 @@ Guidance for AI coding agents working in this repository. This file is the singl
 
 graphlore is a Python MCP server that makes a code knowledge graph (`graphlore-out/graph.json`, built by its own native engine) navigable and joins it to real source spans. `src/graphlore/` is graph analysis plus the span engine (stdlib `ast` for Python, tree-sitter for everything else).
 
-`engine/` is graphlore's own extractor, written in Rust: a separate distribution, `graphlore-engine` (import name `graphlore_engine`), built with maturin + PyO3, its tree-sitter grammars compiled in, installed from prebuilt PyPI wheels (`.github/workflows/engine-wheels.yml`). It is the only extractor: for 14 languages it writes files, definitions with their spans, containment, imports, calls, bases and type references, shared state with its `reads` / `writes`, document headings, HTTP routes and communities; `update=True` parses only the files that changed. The external `graphify` CLI built the graph before 0.9.0; its graphs and its names are no longer read (`GRAPHLORE_ENGINE=graphify` is refused). graphlore itself stays pure Python: the Claude Code plugin builds it from source on the user's machine, so Rust must never enter its own build (`pyproject.toml` excludes `engine/` from the sdist).
+`engine/` is graphlore's own extractor, written in Rust: a separate distribution, `graphlore-engine` (import name `graphlore_engine`), built with maturin + PyO3, its tree-sitter grammars compiled in, installed from prebuilt PyPI wheels (`.github/workflows/engine-wheels.yml`). It is the only extractor: for 14 languages it writes files, definitions with their spans, containment, imports, calls, bases and type references, shared state with its `reads` / `writes`, document headings, HTTP routes and communities; `update=True` parses only the files that changed. `graphify`'s graphs and names (before 0.9.0) are no longer read; `GRAPHLORE_ENGINE=graphify` is refused. graphlore itself stays pure Python: the Claude Code plugin builds it from source on the user's machine, so Rust must never enter its own build (`pyproject.toml` excludes `engine/` from the sdist).
 
 It is built on the **MCP Python SDK v2** (`mcp>=2.1,<3.0`): `mcp.server.mcpserver.MCPServer`, not v1's `FastMCP`, and `ToolAnnotations` with snake_case fields (`read_only_hint`, `destructive_hint`).
 
@@ -40,19 +40,16 @@ python benchmarks/polyglot.py --setup --root /tmp/polyglot   # clone 45 reposito
 python benchmarks/polyglot.py --root /tmp/polyglot --baseline benchmarks/results-polyglot.json   # every tool on each
 python benchmarks/conformance.py --baseline benchmarks/results-conformance.json   # each language's resolution rules
 python benchmarks/incremental_check.py /tmp/polyglot/* --edits 5   # an update writes the graph a full build does
+python benchmarks/dogfood.py   # this checkout's graphlore asked about itself
 ```
 
 CI (`.github/workflows/ci.yml`) runs `ruff check .`, `mypy` and pytest with coverage on Python 3.11–3.12, so code must stay 3.11-compatible, with the engine built from `engine/` of the same commit, never the one on PyPI. The default branch is `master`. `engine/` is `cargo fmt`-formatted (`engine/rustfmt.toml`) and CI checks it.
 
-**Don't run `ruff format .` across the repo.** CI doesn't check formatting and most Python files (`server.py` and `tests/test_tools.py` among them) are not ruff-formatted, so it rewrites them wholesale. Match the surrounding style by hand unless a reformat is the task.
+**Don't run `ruff format .` across the repo:** most Python files are not ruff-formatted (CI doesn't check formatting), so it rewrites them wholesale. Match the surrounding style by hand unless a reformat is the task.
 
-The multi-language tests skip themselves without the `[treesitter]` extra. With it, `tree-sitter-language-pack` downloads grammars from GitHub releases on first use; if that fails, those tests **fail** rather than skip (`assert None is True`, `KeyError`, empty route lists), which looks like a regression in the extractors. Check before dismissing them:
+Without the `[treesitter]` extra the multi-language tests skip; with it, a failed grammar download (from GitHub releases) makes them **fail** like a regression (`assert None is True`, `KeyError`, empty route lists): they are environmental when `python -c "from tree_sitter_language_pack import get_language; get_language('javascript')"` raises `LanguageNotFoundError: Download error`.
 
-```bash
-python -c "from tree_sitter_language_pack import get_language; get_language('javascript')"
-```
-
-A `LanguageNotFoundError: Download error` means the failures are environmental; if it succeeds, they are real.
+**graphlore is used on itself:** ask its tools before grep for who-calls, what-breaks, where-is questions here, on a graph this checkout's engine built (`benchmarks/dogfood.py`); a wrong, empty or slow answer is a finding. `.graphlore-layers.json` is the Architecture order.
 
 ## Architecture
 
@@ -126,31 +123,31 @@ The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-pl
 
 ## Documentation layout
 
-`README.md` is the landing page, and PyPI's long description: what graphlore is, quick start, the 12 `lean` tools, the benchmark headline and a short FAQ (in full: `docs/faq.md`). Keep it short; detail goes to `docs/`:
+`README.md` is the landing page and PyPI's long description: what graphlore is, quick start, the 12 `lean` tools, the benchmark headline, a short FAQ (full: `docs/faq.md`). Keep it short; detail goes to `docs/`:
 
 - `docs/tools.md` — all 33 tools, resources, prompts, what a result carries
 - `docs/concepts.md` — resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
 - `docs/review.md`, `docs/report.md` — `graphlore review`, the root `action.yml` (a GitHub Action) and a GitLab CI job; `graphlore report`
 - `docs/workspace.md` — a folder of several repositories built and read as one graph
 - `docs/configuration.md` — running, the plugins, toolsets, transports, the network table, environment variables
-- `docs/clients.md` — each MCP client's config file, key, add command and limits, with the page each was read from; `graphlore setup` and `graphlore agents-md`
+- `docs/clients.md` — each MCP client's config file, key, add command and limits, with the page each was read from; `graphlore setup`, `graphlore agents-md`
 - `docs/demo/` — the README's two videos, replays of recorded sessions (`session.py`, `player.html`, `render.mjs`). Nothing is written by hand: record again, never edit `session*.json`, and keep the README's list under each in step. No Markdown goes there
 - `docs/benchmark.md`, `docs/benchmark-{polyglot,agents,competitors}.md` — the span join, scale and search; every tool on 45 repositories (baseline `benchmarks/results-polyglot.json`); coding agents on 16 questions; six other tools on 15 repositories (by hand, not in CI)
 - `examples/storefront/` — a sample application in three languages and `tour.py`, which writes `TOUR.md`. A changed reply fails `test_the_storefront_tour_finds_what_it_says`; regenerate with `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md`
 - `docs/resolution-rules.md`, `docs/open-cases.md` — generated: the name-resolution rules as a checklist (`benchmarks/conformance.py --markdown`) and the cases that do not hold (`benchmarks/open_cases.py`)
 - `docs/rule-sources.md` — where each language's rules are read from, and the phases of that work
-- `docs/comparison.md` — graphlore beside other tools: each claim from the project's own page, dated, and left out when it could not be read there. Keep it so
-- `docs/native-engine.md` — the native engine for users: what it extracts, its comparison with graphify, the roadmap
+- `docs/comparison.md` — graphlore beside other tools: each claim from the project's own page, dated, left out when it could not be read there. Keep it so
+- `docs/native-engine.md` — the native engine for users: what it extracts, beside graphify, the roadmap
 - `docs/engine-rules.md` — the engine's resolution rules by language and version; a new rule goes there
 - `docs/internals.md` — the long form of this file
 
-`website/` is the site GitHub Pages serves, with no text of its own: `website/build.py` renders `README.md` and every page of `docs/` (a new `docs/*.md` gets a row in its `NAV`), writes `llms.txt`, `llms-full.txt` and the schema.org data, and fails on a link or anchor that leads nowhere (`test_the_website_builds_from_the_readme_and_the_docs`). The install commands of `website/index.html` are the README's word for word. The pages allow no inline style or script and no other host; `--url` is the address the site is served at. Check a change by building (`python website/build.py --out _site --demo`) and opening the result. It deploys from master only.
+`website/` is the site GitHub Pages serves, with no text of its own: `website/build.py` renders `README.md` and every page of `docs/` (a new `docs/*.md` gets a row in its `NAV`), writes `llms.txt`, `llms-full.txt` and the schema.org data, and fails on a link or anchor that leads nowhere (`test_the_website_builds_from_the_readme_and_the_docs`). The install commands of `website/index.html` are the README's word for word. The pages allow no inline style or script and no other host; `--url` is the address the site is served at. Check a change by building (`python website/build.py --out _site --demo`) and opening it. It deploys from master.
 
 Links from the README into the repository are absolute (`https://github.com/yasinyaman/graphlore/blob/master/...`) because relative links break on PyPI; links between the `docs/` files are relative. The README's first paragraph and its FAQ headings are written to be quoted by search engines and AI assistants: keep them plain, literal and true to the code.
 
 ## MCP Registry entry
 
-`server.json` at the root is the manifest for the official MCP Registry (schema `2025-12-11`). Its `name` (`io.github.yasinyaman/graphlore`) must also appear as `mcp-name: ...` in `README.md`: the registry verifies PyPI ownership by finding that string in the package's README, so the HTML comment under the README title is load-bearing. The description is limited to 100 characters, the environment variables it lists must be ones the server reads, and its toolset choices must match `TOOLSETS`; `test_mcp_registry_manifest_stays_in_sync` checks all of this. Publishing is a manual step after a PyPI release (see "Releasing" in `CONTRIBUTING.md`).
+`server.json` at the root is the manifest for the official MCP Registry (schema `2025-12-11`). Its `name` (`io.github.yasinyaman/graphlore`) must also appear as `mcp-name: ...` in `README.md`: the registry finds it in the PyPI README to verify ownership, so the HTML comment under the README title is load-bearing. The description is limited to 100 characters, the environment variables it lists must be ones the server reads, and its toolset choices must match `TOOLSETS`; `test_mcp_registry_manifest_stays_in_sync` checks all of this. Publishing is manual, after a PyPI release ("Releasing" in `CONTRIBUTING.md`).
 
 ## Plugins
 
