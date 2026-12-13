@@ -1189,6 +1189,7 @@ fn targets<'t>(
     } else if MEMBER_KINDS.contains(&k) {
         if let Some(p) = member_path(t, src) {
             out.push((t, p, ctx));
+            c_enclosing(t, src, out);
         }
     } else if is_item(k) {
         let base = ["value", "object", "operand", "argument", "expression", "array"]
@@ -1235,6 +1236,40 @@ fn targets<'t>(
                 .flatten()
                 .unwrap_or(c);
             targets(c, src, ctx, out, depth + 1);
+        }
+    }
+}
+
+/// C, C++ `r->path.data = p`, `h2c->state.length -= n`: a member reached
+/// through `.` is stored inside the object before the dot, so a write of it
+/// changes that object too: a write (context `member`, not the `mutate` a
+/// method's name guesses) of each enclosing
+/// member or variable, up to the first `->`, `*`, subscript or call: past
+/// those the object is reached through a pointer and is not written (ISO C
+/// 6.5.2.3: `.` designates a member of the structure or union itself).
+fn c_enclosing<'t>(t: Node<'t>, src: &[u8], out: &mut Vec<(Node<'t>, Vec<String>, &'static str)>) {
+    if !matches!(crate::parse::current(), Some(crate::lang::Lang::C | crate::lang::Lang::Cpp)) {
+        return;
+    }
+    let mut cur = t;
+    for _ in 0..MAX_CLIMB {
+        if cur.kind_str() != "field_expression"
+            || !cur.by_field("operator").is_some_and(|o| text(o, src) == ".")
+        {
+            return;
+        }
+        let Some(obj) = cur.by_field("argument") else { return };
+        match obj.kind_str() {
+            "field_expression" => {
+                let Some(p) = member_path(obj, src) else { return };
+                out.push((obj, p, "member"));
+                cur = obj;
+            }
+            "identifier" => {
+                out.push((obj, vec![bare_name(obj, src)], "member"));
+                return;
+            }
+            _ => return,
         }
     }
 }

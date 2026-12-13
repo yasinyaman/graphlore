@@ -114,6 +114,16 @@ All notable changes to this project are documented here. The format is based on
   1,371 writes and 2,930 reads more, the unresolved count down from 14,155 to
   10,019; hiredis, cpr and leveldb unchanged, cJSON 2 reads more
   (`docs/engine-rules.md`, section 64).
+- **C, C++: writing a member through `.` now also writes the member or
+  variable it is stored in** (native engine 0.5.87). `r->path.data = p`
+  gave a `writes` edge to `data` alone, so
+  `graphlore_impact("path", relations="dataflow", direction="dependencies")`
+  missed every function that set one of the request path's members. Each
+  enclosing member is now written too, with `context: "member"`, up to the
+  first `->`, `*`, subscript or call, past which the object is reached through
+  a pointer (`r->uri->len = 0` still writes `len` alone). On nginx 946 writes
+  more, hiredis 62, leveldb 43, cJSON 18, cpr 2 (`docs/engine-rules.md`,
+  section 65).
 - `benchmarks/polyglot.py` expected 33 tools; it expects 34 and now calls
   `graphlore_race_candidates` on every repository.
 

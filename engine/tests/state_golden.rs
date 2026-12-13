@@ -371,6 +371,36 @@ fn c_members_of_an_untagged_typedef_struct() {
 }
 
 #[test]
+fn c_a_member_written_through_a_dot_writes_the_member_around_it() {
+    let src = "struct str { int len; char *data; };\nstruct req { struct str path; struct str *uri; };\nstruct cfg { struct str name; };\nstruct cfg g;\n\nvoid set(struct req *r, char *p) { r->path.data = p; }\nvoid grow(struct req *r) { r->path.len += 1; }\nvoid through(struct req *r) { r->uri->len = 0; }\nvoid global(void) { g.name.len = 1; }\nvoid local(void) { struct req q; q.path.len = 2; }\n";
+    for (name, file) in [("c_dot", "a.c"), ("cpp_dot", "a.cpp")] {
+        let (got, g) = state(name, &[(file, src)]);
+        has(
+            &got,
+            &[
+                ("set()", "writes", "data"),
+                ("set()", "writes", "path"),
+                ("grow()", "writes", "path"),
+                ("global()", "writes", "name"),
+                ("global()", "writes", "g"),
+                ("local()", "writes", "path"),
+            ],
+        );
+        // through `->` the object is reached by a pointer: `uri` is not written
+        lacks(&got, &[("through()", "writes", "uri"), ("set()", "writes", "r")]);
+        let ctx = g["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["relation"] == "writes")
+            .filter(|e| e["source_location"].as_str().is_some_and(|l| l.starts_with("L6")))
+            .map(|e| e["context"].as_str().unwrap_or("").to_string())
+            .collect::<BTreeSet<_>>();
+        assert!(ctx.contains("member") && ctx.contains("assign"), "{ctx:?}");
+    }
+}
+
+#[test]
 fn ruby_and_php() {
     let (got, _) = state(
         "rb",

@@ -20,7 +20,7 @@ The sections are numbered in the order they were written. A number is listed for
 | Kotlin | [2](#s2) [6](#s6) [7](#s7) [12](#s12) [13](#s13) [14](#s14) [16](#s16) [19](#s19) [29](#s29) [35](#s35) [36](#s36) [37](#s37) [41](#s41) [45](#s45) [53](#s53) |
 | Scala | [7](#s7) [13](#s13) [14](#s14) [22](#s22) [32](#s32) [56](#s56) |
 | C# | [1](#s1) [2](#s2) [6](#s6) [7](#s7) [8](#s8) [9](#s9) [14](#s14) [16](#s16) [19](#s19) [20](#s20) [23](#s23) [24](#s24) [28](#s28) [33](#s33) [39](#s39) [41](#s41) [47](#s47) [48](#s48) [51](#s51) [52](#s52) [63](#s63) |
-| C / C++ | [2](#s2) [6](#s6) [7](#s7) [8](#s8) [9](#s9) [10](#s10) [22](#s22) [30](#s30) [33](#s33) [34](#s34) [35](#s35) [38](#s38) [45](#s45) [48](#s48) [57](#s57) [58](#s58) [59](#s59) [61](#s61) [64](#s64) |
+| C / C++ | [2](#s2) [6](#s6) [7](#s7) [8](#s8) [9](#s9) [10](#s10) [22](#s22) [30](#s30) [33](#s33) [34](#s34) [35](#s35) [38](#s38) [45](#s45) [48](#s48) [57](#s57) [58](#s58) [59](#s59) [61](#s61) [64](#s64) [65](#s65) |
 | Swift | [2](#s2) [5](#s5) [6](#s6) [7](#s7) [9](#s9) [12](#s12) [16](#s16) [19](#s19) [20](#s20) [22](#s22) [23](#s23) [30](#s30) [33](#s33) [45](#s45) [53](#s53) [54](#s54) |
 | PHP | [1](#s1) [6](#s6) [7](#s7) [8](#s8) [9](#s9) [13](#s13) [14](#s14) [16](#s16) [31](#s31) |
 | Ruby | [1](#s1) [2](#s2) [6](#s6) [7](#s7) [8](#s8) [9](#s9) [13](#s13) [31](#s31) [42](#s42) [50](#s50) |
@@ -91,6 +91,7 @@ The sections are numbered in the order they were written. A number is listed for
 | 62 | [Engine 0.5.85: JavaScript and TypeScript beside other tools](#s62) |
 | 63 | [Engine 0.5.87: concurrency context in Go, Java, C# and Rust](#s63) |
 | 64 | [Engine 0.5.87: members of an untagged struct a typedef names](#s64) |
+| 65 | [Engine 0.5.87: a member written through `.` writes the member around it](#s65) |
 
 ## The shared walk and the rules by engine version
 
@@ -519,3 +520,9 @@ Not name binding: what a `reads` / `writes` edge's sites run under, read off the
 ### 64. Engine 0.5.87: members of an untagged struct a typedef names
 
 From nginx, read with `graphlore_impact(relations="dataflow")` (conformance cases `untagged-typedef-struct-member`, `untagged-typedef-union-member`; golden `c_members_of_an_untagged_typedef_struct`). **A field declared with the typedef of an untagged struct or union** (`typedef struct { … } ngx_http_headers_in_t;` and `ngx_http_headers_in_t headers_in;`, read `r->headers_in.host`): ISO C 6.7.8 makes the typedef name the struct's own type, and with no tag the alias is the only definition that holds its members. `held_type` typed a field through `is_type_like`, which took a C alias for no type, so the walk stopped at the field and the member gave no `reads` / `writes` edge; a pointer field (`inner_t *p`, `o->p->len`) and a local of the alias were typed another way and held. `c_struct_alias` (beside `ecma_object_alias`) now counts a C, C++ `TypeAlias` with no `declared_type` and a state child as a type. On nginx: 1,371 `writes` and 2,930 `reads` more, every one of a sample of 16 read against the source right (`h2c->state.length -= size`, `r->headers_in.msie`, `f->u.stream.offset = 0`), the unresolved count down from 14,155 to 10,019; hiredis, cpr and leveldb unchanged, cJSON 2 reads more.
+
+<a id="s65"></a>
+
+### 65. Engine 0.5.87: a member written through `.` writes the member around it
+
+From nginx (conformance cases `c/` and `cpp/dot-member-write-writes-the-member-around-it`; golden `c_a_member_written_through_a_dot_writes_the_member_around_it`). **In C and C++, a member reached through `.` is stored inside the object before the dot** (ISO C 6.5.2.3p3, C++ [expr.ref]): `r->path.data = p` changes the request's `path`, `h2c->state.length -= n` its `state`, `g.name.len = 1` the variable `g`. Only the member written last had a `writes` edge, so a data-flow walk from `path` toward its writers missed every function that set one of its members. `state::c_enclosing` now adds a write of each enclosing member or variable, walking out while the operator is `.`, and stops at the first `->`, `*`, subscript or call: past those the object is reached through a pointer and the pointer is not written (`r->uri->len = 0` writes `len`, not `uri`; `addrs[i].conf.x = 1` writes `conf`, not `addrs`). Its context is `member`, never the `mutate` that a method's name guesses, which the resolver keeps only on collections and marks `INFERRED`; a write of an enclosing member is `EXTRACTED`. A local or parameter of a struct type is a local, as before. Not read: a C++ member declared as a reference (`Str &s; s.len = 1` writes the referent, and is written here as a write of `s`). On nginx 946 `writes` more, hiredis 62, leveldb 43, cJSON 18, cpr 2; every one of a sample of 17 read against the source right.

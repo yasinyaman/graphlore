@@ -15151,6 +15151,24 @@ case("c", "untagged-typedef-union-member", "a member of an untagged union a type
      [("set", "writes", "num_t.i")],
      source="ISO C 6.7.8p3 and 6.5.2.3p1 (the `.` operator names a member of a structure or union value); clang SemaExprMember.cpp LookupMemberExpr")
 
+# Shown missing on nginx: `r->path.data = p` changes the request's `path`,
+# which is stored in it, but only `data` was written.
+CDOT = "ISO C, 6.5.2.3 'Structure and union members' (`.` designates a member of the structure itself; `->` one of the structure a pointer points to)"
+case("c", "dot-member-write-writes-the-member-around-it", "writing a member through `.` writes the member or variable it is stored in, up to the first `->`",
+     CDOT, {"a.c": "struct str {\n    int len;\n    char *data;\n};\n\nstruct req {\n    struct str path;\n    struct str *uri;\n};\n\n"
+                   "struct req g;\n\nvoid set(struct req *r, char *p) {\n    r->path.data = p;\n}\n\n"
+                   "void global(void) {\n    g.path.len = 1;\n}\n\nvoid through(struct req *r) {\n    r->uri->len = 0;\n}\n"},
+     [("set", "writes", "req.path"), ("set", "writes", "str.data"), ("global", "writes", "req.path"), ("global", "writes", "g")],
+     [("through", "writes", "req.uri"), ("set", "writes", "r")],
+     source="ISO C 6.5.2.3p3 (`.` gives an lvalue of the member when its first operand is one: the member is part of the object) and p4 (`->` designates a member of the object pointed to); clang SemaExprMember.cpp BuildMemberExpr")
+case("cpp", "dot-member-write-writes-the-member-around-it", "writing a member through `.` writes the member it is stored in; through `->` it does not",
+     "ISO C++ [expr.ref] (E1.E2 is an lvalue of the member when E1 is one; E1->E2 is (*E1).E2)",
+     {"a.cpp": "struct Str {\n    int len;\n};\n\nstruct Req {\n    Str path;\n    Str *uri;\n    void set();\n};\n\n"
+               "void Req::set() {\n    path.len = 1;\n    uri->len = 2;\n}\n"},
+     [("Req.set", "writes", "Req.path"), ("Req.set", "writes", "Str.len")],
+     [("Req.set", "writes", "Req.uri")],
+     source="ISO C++ [expr.ref]p6.2 (a non-static data member of an lvalue is an lvalue designating that subobject) and p2 (E1->E2 is (*E1).E2); clang SemaExprMember.cpp BuildMemberExpr")
+
 def _run_scip(cases: list[dict[str, Any]], jobs: int) -> dict[str, dict[str, Any]]:
     def index(c: dict[str, Any]) -> tuple[str, dict[str, Any] | str]:
         tmp = tempfile.mkdtemp(prefix="conformance-")
