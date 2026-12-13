@@ -47,7 +47,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .`, `mypy` and pytest with cove
 
 **Don't run `ruff format .` across the repo:** most Python files are not ruff-formatted (CI doesn't check formatting), so it rewrites them wholesale. Match the surrounding style by hand unless a reformat is the task.
 
-Without the `[treesitter]` extra the multi-language tests skip; with it, a failed grammar download (from GitHub releases) makes them **fail** like a regression (`assert None is True`, `KeyError`, empty route lists): they are environmental when `python -c "from tree_sitter_language_pack import get_language; get_language('javascript')"` raises `LanguageNotFoundError: Download error`.
+Without the `[treesitter]` extra the multi-language tests skip; with it, a failed grammar download makes them **fail**, not skip. Run `python -c "from tree_sitter_language_pack import get_language; get_language('javascript')"`: a `LanguageNotFoundError: Download error` means the failures are environmental.
 
 **graphlore is used on itself:** ask its tools before grep for who-calls, what-breaks, where-is questions here, on a graph this checkout's engine built (`benchmarks/dogfood.py`); a wrong, empty or slow answer is a finding. `.graphlore-layers.json` is the Architecture order.
 
@@ -57,7 +57,7 @@ Without the `[treesitter]` extra the multi-language tests skip; with it, a faile
 
 - `agents_md.py` — the usage guide for agents that read a project file (`render(tools)`; `merge` between its markers). Imports nothing from graphlore.
 - `clients.py` — the MCP clients `graphlore setup` knows. Imports nothing from graphlore. A client format changes only with its page re-read (`docs/clients.md` cites them).
-- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `plugins`, `review`, `report`, `hook`.
+- `cli.py` — the `graphlore` console script: no arguments runs `server.main()` (the plugins start it so; never add a required argument), `setup`, `clients`, `agents-md`, `plugins`, `review`, `report`, `check`, `scip`, `hook`.
 - `hooks.py` — `graphlore hook pre|post`, Claude Code's and Codex's command hooks. It runs on every tool call of an agent: it imports only `config` and the standard library (never `server`), exits 0, and is silent on any error and under `GRAPHLORE_HOOKS=0`.
 - `oauth.py` — OAuth for the HTTP transport, graphlore as a resource server. pyjwt is the `remote` extra; the key fetch is network egress. Imports only `config`.
 - `config.py` — `env(name)` reads `GRAPHLORE_<name>`; holds `PROJECT_DIR` and `OUT_DIR_NAME`.
@@ -77,7 +77,8 @@ Without the `[treesitter]` extra the multi-language tests skip; with it, a faile
 - `embed.py` — the optional dense tier of the built-in search (model2vec, the `[embed]` extra), its model loaded in a thread with a time limit (`GRAPHLORE_EMBED_LOAD_TIMEOUT`), never under `_MODEL_LOCK`. Imports only `config`.
 - `search.py` — graphlore's own code search, behind `graphlore_locate` and the duplication scan. Its kernel has a native port; `tests/fixtures/search_golden.json` is the contract both meet bit for bit.
 - `server.py` — the whole MCP surface: the `mcp` instance, 33 tools, resources, prompts, toolset trimming, `PluginAPI`, the watcher, HTTP auth, `main()`.
-- `change_review.py`, `audit_report.py` — `graphlore review` (a commit range) and `graphlore report` (the repository), on top of the stack: the tools' own functions joined into one report. Deterministic, offline, no model, no score.
+- `change_review.py`, `audit_report.py`, `gate.py` — `graphlore review`, `report` and `check` (the CI gate), on top of the stack: the tools' own functions joined into one report. Deterministic, offline, no model, no score.
+- `forge.py`, `scip_index.py` — `review --post` and `graphlore scip` (`--run` runs indexers; never a tool). Both refuse under `config.offline()`; import only `config`.
 
 `graphlore_build` runs the native engine in a child process (`engine.build` / `engine.cluster`, an argv list with no shell), after `engine.refusal` says it can. `query`, `path` and `explain` are graph.json tools, and community naming is sampling or `graphlore_set_labels` only. **graph.json analysis** tools read the graph directly and must keep working with no optional extras installed.
 
@@ -128,7 +129,7 @@ The version is duplicated in `pyproject.toml`, `server.__version__`, `.claude-pl
 
 - `docs/tools.md` — all 33 tools, resources, prompts, what a result carries
 - `docs/concepts.md` — resolved edges, import checks, analysis scope, freshness, the search bridge, naming communities
-- `docs/review.md`, `docs/report.md` — `graphlore review`, the root `action.yml` (a GitHub Action) and a GitLab CI job; `graphlore report`
+- `docs/review.md`, `docs/report.md`, `docs/check.md` — `graphlore review`, the root `action.yml`, GitLab and Gitea (`examples/ci/`); `report`; `check`
 - `docs/workspace.md` — a folder of several repositories built and read as one graph
 - `docs/plugins.md` — writing, enabling a plugin
 - `docs/configuration.md` — running, the plugins, toolsets, transports, the network table, environment variables

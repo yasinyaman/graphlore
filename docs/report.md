@@ -10,7 +10,9 @@ no model and reaches no network, so the same commit gives the same report.
 Back to the [README](../README.md) · [Tools](tools.md) · [Reviewing a change](review.md)
 
 [`graphlore review`](review.md) reports on a commit range and gates a pull
-request; `graphlore report` reports on the repository and gates nothing.
+request; `graphlore report` reports on the repository and gates nothing;
+[`graphlore check`](check.md) gates the repository in CI on the same register,
+against a baseline of the findings already known.
 
 ## On the command line
 

@@ -32,7 +32,7 @@ from .graph import (
 from .spans import _nodes_by_file, _spans_python, _spans_treesitter
 
 MARKER = "<!-- graphlore-review -->"
-FAIL_ON = ("cycle", "layer", "untested")
+FAIL_ON = ("cycle", "layer", "untested", "unreferenced")
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 # how much of the report each part may hold; every cut is stated
 _MAX_CHANGED = 80
@@ -435,6 +435,28 @@ def analyze(base: str = "HEAD~1", head: str = "HEAD", *, build: bool = True, hop
         _cwd = None
 
 
+def _new_unreferenced(defs: list[_Change], labels: Any) -> list[dict[str, Any]]:
+    """The changed definitions whose own line (``def``, ``class``, ...) is on a
+    changed line and that nothing refers to: dead code the change writes, as
+    ``graphlore_unreferenced`` finds it (its default scope: tests, vendored
+    code and external packages are not examined). A body edited under an
+    unchanged header is no new definition and is left out."""
+    with srv._collector_paused():
+        got = json.loads(srv.graphlore_unreferenced(limit=10**6, as_json=True))
+    if "error" in got:
+        raise ReviewError(got["error"])
+    dead = {(str(x.get("file", "")), x.get("line")) for x in got.get("unreferenced", [])}
+    out = []
+    for c in defs:
+        line = _line(c.node) if c.node is not None else None
+        if c.node is None or line not in c.lines:
+            continue
+        if (srv._node_file(c.node), line) in dead:
+            nid = str(srv._node_id(c.node))
+            out.append({"node": labels.name(nid, nid), "file": c.file, "line": line})
+    return out
+
+
 def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str, ...],
              repo: str) -> dict[str, Any]:
     bad = sorted(set(fail_on) - set(FAIL_ON))
@@ -503,6 +525,7 @@ def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str
     cycles = _import_cycles(nodes, edges, touched)
     layers = _layer_violations(touched)
     removed = _removed_definitions(merge, head_sha, files)
+    unreferenced = _new_unreferenced(defs, labels) if "unreferenced" in fail_on else None
 
     def show(c: _Change) -> dict[str, Any]:
         if c.node is None:
@@ -516,6 +539,7 @@ def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str
         "cycle": [c for c in cycles if c["introduced"] and c["runs"] == "runtime"],
         "layer": [v for v in (layers or {}).get("violations", []) if v["introduced"]],
         "untested": tests["untested"],
+        "unreferenced": unreferenced or [],
     }
     failed = [g for g in fail_on if gates[g]]
     review: dict[str, Any] = {
@@ -532,6 +556,7 @@ def _analyze(base: str, head: str, *, build: bool, hops: int, fail_on: tuple[str
         "dependents": deps, "hops": hops,
         "tests": {**tests, "untested": [labels.get(n, n) for n in tests["untested"]]},
         "cycles": cycles, "layers": layers,
+        **({"unreferenced": unreferenced} if unreferenced is not None else {}),
         "fail_on": list(fail_on), "failed": failed,
         "content_trust": srv._CONTENT_TRUST,
     }
@@ -648,6 +673,13 @@ def render_markdown(r: dict[str, Any]) -> str:
         if t["not_asked"]:
             out.append(f"\n({t['not_asked']} changed definition(s) not looked up.)")
         out.append("")
+    if r.get("unreferenced"):
+        out.append("#### New definitions nothing refers to")
+        for u in r["unreferenced"][:40]:
+            out.append(f"- {_code(u['node'])} in {_code(u['file'])}:{u['line']}")
+        if len(r["unreferenced"]) > 40:
+            out.append(f"- …and {len(r['unreferenced']) - 40} more")
+        out.append("")
     if r["cycles"]:
         out.append("#### Import cycles through changed files")
         for c in r["cycles"]:
@@ -693,8 +725,13 @@ def render_markdown(r: dict[str, Any]) -> str:
 
 
 def run(base: str, head: str, *, fmt: str = "markdown", fail_on: tuple[str, ...] = (),
-        build: bool = True, hops: int = 3, output: str = "", repo: str = "") -> int:
-    """The CLI's entry: 0 clean, 1 a gate in ``fail_on`` failed, 2 no review."""
+        build: bool = True, hops: int = 3, output: str = "", repo: str = "",
+        post: str = "") -> int:
+    """The CLI's entry: 0 clean, 1 a gate in ``fail_on`` failed, 2 no review.
+
+    ``post`` (a forge: auto, github, gitea, gitlab) also posts the Markdown on
+    the pull or merge request, updating our earlier comment (``forge``); a
+    comment that cannot be written is a warning and changes no exit code."""
     import sys
 
     try:
@@ -708,4 +745,13 @@ def run(base: str, head: str, *, fmt: str = "markdown", fail_on: tuple[str, ...]
         Path(output).write_text(text, encoding="utf-8")
     else:
         sys.stdout.write(text)
+    if post:
+        from . import forge
+
+        try:
+            note = forge.post(render_markdown(report) if fmt == "json" else text, MARKER, post)
+            print(f"graphlore review: {note}", file=sys.stderr)
+        except forge.ForgeError as e:
+            print(f"graphlore review: warning: the review was not posted: {e}",
+                  file=sys.stderr)
     return 1 if report["failed"] else 0

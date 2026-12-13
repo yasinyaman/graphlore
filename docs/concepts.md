@@ -24,9 +24,39 @@ A [SCIP](https://github.com/sourcegraph/scip) index records, for every name in
 a repository, the symbol a compiler-grade indexer binds it to: `scip-python`,
 `scip-typescript`, `scip-java`, `rust-analyzer scip`, `scip-go`, `scip-clang`,
 `scip-dotnet` and others make one. When the project has one, graphlore checks
-its graph against it at read time. Nothing is installed or run for it: the
-index is a local file, read with graphlore's own decoder (no `protobuf`
-package), and nothing reaches the network.
+its graph against it at read time. The server installs and runs nothing for
+it: the index is a local file, read with graphlore's own decoder (no
+`protobuf` package), and nothing reaches the network.
+
+`graphlore scip` (a command, not a tool: an agent cannot start an indexer)
+names the indexer of each build unit it finds in the project, with the exact
+command and whether the indexer is on `PATH`; `--run` runs the ones that are
+and writes each index to `graphlore-out/scip/<unit>.scip`, where the server
+reads it with no setting:
+
+```bash
+graphlore scip                   # python, typescript-web, go-worker, java, csharp, ...: indexer, command, index
+graphlore scip --run             # run the installed ones
+graphlore scip --run --lang java,csharp
+```
+
+It finds a unit by its build file: the project root for Python; each topmost
+`tsconfig.json` (else `package.json`, with `--infer-tsconfig`); each `go.mod`
+(scip-go indexes one module); the topmost `Cargo.toml`; the topmost
+`pom.xml`, `build.gradle(.kts)` or `build.sbt` (scip-java; Maven with
+`-- test-compile -DskipTests`); the topmost `.sln`/`.slnx`, else each `.csproj`
+(scip-dotnet); a `compile_commands.json` at the root or in `build/`
+(scip-clang). What has no indexer it can run is said, with the reason:
+Kotlin (semanticdb-kotlinc driven through the compiler, below), PHP
+(`vendor/bin/scip-php` from the project's own Composer), Ruby and Swift.
+
+Indexers run the project's build (`dotnet restore`, Maven, Gradle, `npm`
+resolution), which runs the project's own code and fetches its dependencies:
+`--run` is for a checkout you trust, it refuses under `GRAPHLORE_OFFLINE=1`,
+and each indexer is stopped after `GRAPHLORE_SCIP_TIMEOUT` seconds (default
+1800). An index is written to a temporary file first: one that fails leaves
+the previous index in place. Exit codes: 0 done, 1 an indexer failed, 2 nothing
+to run or offline. The commands below are what it runs, for a unit by hand:
 
 ```bash
 npx @sourcegraph/scip-python index . --project-name myproject   # writes index.scip
@@ -50,7 +80,8 @@ The replies say so: `resolved_edges.precision` holds the index files, the
 indexer, and how many edges were confirmed, added and contradicted, and a row
 carries `scip` where the index said something of its edge. graph.json is never
 modified. `GRAPHLORE_SCIP` chooses the files: `auto` (the default) reads
-`index.scip` at the project root or in the output directory, `off` none, or a
+`index.scip` at the project root or in the output directory and every
+`graphlore-out/scip/*.scip` (`graphlore scip --run`'s), `off` none, or a
 comma-separated list of paths inside the project. An index made in another
 directory (a CI container's `/src`) is read by the project's own paths.
 
@@ -136,9 +167,10 @@ dotnet tool install --global scip-dotnet
 scip-dotnet index --output index.scip                        # at the solution's directory (it runs dotnet restore)
 ```
 
-scip-go indexes one module: in a repository of several, run it in each
-module's directory and list the files, `GRAPHLORE_SCIP=index.scip,grpc/index.scip,…`
-(each index is read by its own root). scip-dotnet loads the projects the
+scip-go indexes one module: in a repository of several, `graphlore scip --run`
+runs it in each module's directory; by hand, run it there and list the files,
+`GRAPHLORE_SCIP=index.scip,grpc/index.scip,…` (each index is read by its own
+root). scip-dotnet loads the projects the
 solution names and needs the SDK they target: a project it cannot load (a
 `net48` target on Linux, a package of a newer runtime, a package with a
 security advisory where warnings are errors: `NuGetAudit=false`) is left out

@@ -465,37 +465,56 @@ def _health(tool: _Tools) -> dict[str, Any]:
     return out
 
 
-def _findings(r: dict[str, Any]
-              ) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
-    """The register: each kind of ``RULES`` with what was counted of it and its
-    first evidence, most severe first; the kinds that were checked and found
-    none; and the kinds that could not be checked here, each with why. "None
-    found" is said only of what was looked for."""
-    found: dict[str, tuple[int, list[str]]] = {}
+def _site(site: str) -> tuple[str, int]:
+    """``file:L12`` as (file, 12); a site with no line is (site, 0)."""
+    file, sep, line = str(site).rpartition(":L")
+    return (file, int(line)) if sep and line.isdigit() else (str(site), 0)
+
+
+def finding_rows(r: dict[str, Any]
+                 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, str]]:
+    """Each kind of ``RULES`` the report checked, with its rows; and the kinds
+    it could not check here, each with why. A row is ``text`` (the evidence as
+    the register prints it), ``key`` (what names the finding whatever line it
+    moves to: files, names, a route; never a line number), ``file`` and
+    ``line`` where it is (empty and 0 when the part gives no file) and
+    ``node``, a display label that places it when it has no file of its own.
+
+    ``analyze(top=...)`` cuts each part's rows: with a ``top`` past every
+    total, the rows here are all of them (``graphlore check`` reads it so)."""
+    rows: dict[str, list[dict[str, Any]]] = {}
     skipped: dict[str, str] = {}
 
-    def put(kind: str, count: int, evidence: list[str]) -> None:
-        found[kind] = (int(count or 0), [e for e in evidence if e][:_EVIDENCE])
+    def row(text: str, key: list[str], file: str = "", line: int = 0, node: str = ""
+            ) -> dict[str, Any]:
+        return {"text": text, "key": [str(k) for k in key], "file": file, "line": line,
+                "node": node}
 
     cyc = r.get("cycles")
     if cyc:
-        rows = cyc["rows"]
-        loop = lambda x: " → ".join(x["path"])  # noqa: E731
-        for kind, key, pick in (
-                ("runtime_import_cycle", "runtime_import",
+        for kind, pick in (
+                ("runtime_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "runtime"),
-                ("deferred_import_cycle", "deferred_import",
+                ("deferred_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "deferred"),
-                ("type_only_import_cycle", "type_only_import",
+                ("type_only_import_cycle",
                  lambda x: x["kind"] == "imports" and x["runs"] == "type-only"),
-                ("call_cycle", "call", lambda x: x["kind"] == "calls")):
-            put(kind, cyc["counts"][key], [loop(x) for x in rows if pick(x)])
+                ("call_cycle", lambda x: x["kind"] == "calls")):
+            # an import cycle's path is of files; a call cycle's of definitions
+            rows[kind] = [
+                row(" → ".join(x["path"]), sorted(set(x["path"])),
+                    file=x["path"][0] if x["kind"] == "imports" and x["path"] else "",
+                    line=1 if x["kind"] == "imports" and x["path"] else 0,
+                    node=x["path"][0] if x["kind"] != "imports" and x["path"] else "")
+                for x in cyc["rows"] if pick(x)]
     lay = r.get("layers")
     if lay and "skipped" in lay:
         skipped["layer_violation"] = lay["skipped"]
     elif lay:
-        put("layer_violation", lay["total"],
-            [f"{v['site']} imports {v['to_file']}" for v in lay["rows"]])
+        rows["layer_violation"] = [
+            row(f"{v['site']} imports {v['to_file']}",
+                [_site(v["site"])[0], v["to_file"]], *_site(v["site"]))
+            for v in lay["rows"]]
     cou = r.get("coupling")
     if cou:
         state = cou["shared_state"]
@@ -504,39 +523,91 @@ def _findings(r: dict[str, Any]
             pair = " and ".join(p for p in x["example"] if p)
             return f"{x['kind']} {x['state']}" + (f": {pair}" if pair else "")
 
-        put("hidden_shared_state", state["hidden"] - state["co_changing"],
-            [where(x) for x in state["rows"] if x["hidden_pairs"] and not x["co_changing_pairs"]])
+        def shared(x: dict[str, Any]) -> dict[str, Any]:
+            return row(where(x), [x["kind"], x["state"]],
+                       node=next((p for p in x["example"] if p), ""))
+
+        rows["hidden_shared_state"] = [shared(x) for x in state["rows"]
+                                       if x["hidden_pairs"] and not x["co_changing_pairs"]]
         if cou["history_usable"]:
-            put("co_changing_hidden_state", state["co_changing"],
-                [where(x) for x in state["rows"] if x["co_changing_pairs"]])
-            put("hidden_co_change", cou["co_change"]["total"],
-                [" and ".join(x["files"]) for x in cou["co_change"]["rows"]])
+            rows["co_changing_hidden_state"] = [shared(x) for x in state["rows"]
+                                                if x["co_changing_pairs"]]
+            rows["hidden_co_change"] = [
+                row(" and ".join(x["files"]), sorted(x["files"]),
+                    *((sorted(x["files"])[0], 1) if x["files"] else ("", 0)))
+                for x in cou["co_change"]["rows"]]
         else:
             why = str(cou["history"].get("note") or "no git history was read")
             skipped["co_changing_hidden_state"] = skipped["hidden_co_change"] = why
     fra = r.get("fragility")
     if fra:
-        put("cut_point", fra["cut_points"]["total"],
-            [f"{x['file']} (cuts off {x['cuts_off']} file(s))" for x in fra["cut_points"]["rows"]])
+        rows["cut_point"] = [row(f"{x['file']} (cuts off {x['cuts_off']} file(s))",
+                                 [x["file"]], x["file"], 1)
+                             for x in fra["cut_points"]["rows"]]
     dup = r.get("duplication") or {}
     if "identical_bodies" in dup:
-        put("identical_bodies", dup["identical_bodies"]["total"],
-            [" = ".join(d["site"] for d in g["definitions"][:2])
-             for g in dup["identical_bodies"]["rows"]])
+        rows["identical_bodies"] = [
+            row(" = ".join(d["site"] for d in g["definitions"][:2]),
+                sorted(f"{_site(d['site'])[0]}:{d['node']}" for d in g["definitions"]),
+                *(_site(g["definitions"][0]["site"]) if g["definitions"] else ("", 0)))
+            for g in dup["identical_bodies"]["rows"]]
     if "same_names" in dup:
-        put("same_names", dup["same_names"]["total"],
-            [f"{g['name']} ({', '.join(g['sites'][:2])})" for g in dup["same_names"]["rows"]])
+        rows["same_names"] = [
+            row(f"{g['name']} ({', '.join(g['sites'][:2])})", [g["language"], g["name"]],
+                *(_site(g["sites"][0]) if g["sites"] else ("", 0)))
+            for g in dup["same_names"]["rows"]]
     dead = r.get("dead_code")
     if dead:
-        put("unreferenced", dead["total"], [f"{x['node']} ({x['site']})" for x in dead["rows"]])
+        rows["unreferenced"] = [row(f"{x['node']} ({x['site']})",
+                                    [_site(x["site"])[0], x["node"]], *_site(x["site"]))
+                                for x in dead["rows"]]
     apis = r.get("apis") or {}
     if "routes" in apis and apis["routes"]["clients_in_graph"]:
-        unreq = apis["unrequested"]
-        put("unrequested_route", unreq["total"],
-            [f"{x['method']} {x['pattern']} ({x['site']})" for x in unreq["rows"]])
+        rows["unrequested_route"] = [
+            row(f"{x['method']} {x['pattern']} ({x['site']})",
+                [x["method"], x["pattern"], _site(x["site"])[0]], *_site(x["site"]))
+            for x in apis["unrequested"]["rows"]]
     elif "routes" in apis:
         skipped["unrequested_route"] = ("the graph holds no client of any route, so it "
                                         "cannot tell which are requested")
+    return rows, skipped
+
+
+def _findings(r: dict[str, Any]
+              ) -> tuple[list[dict[str, Any]], list[str], list[dict[str, str]]]:
+    """The register: each kind of ``RULES`` with what was counted of it and its
+    first evidence, most severe first; the kinds that were checked and found
+    none; and the kinds that could not be checked here, each with why. "None
+    found" is said only of what was looked for."""
+    rows, skipped = finding_rows(r)
+    # how many there are is each part's total; its rows may be cut (``top``)
+    totals: dict[str, int] = {kind: len(found) for kind, found in rows.items()}
+    cyc = r.get("cycles")
+    if cyc:
+        totals.update({
+            "runtime_import_cycle": cyc["counts"]["runtime_import"],
+            "deferred_import_cycle": cyc["counts"]["deferred_import"],
+            "type_only_import_cycle": cyc["counts"]["type_only_import"],
+            "call_cycle": cyc["counts"]["call"]})
+    if "layer_violation" in rows:
+        totals["layer_violation"] = r["layers"]["total"]
+    cou = r.get("coupling")
+    if cou and "hidden_shared_state" in rows:
+        state = cou["shared_state"]
+        totals["hidden_shared_state"] = state["hidden"] - state["co_changing"]
+        if "co_changing_hidden_state" in rows:
+            totals["co_changing_hidden_state"] = state["co_changing"]
+            totals["hidden_co_change"] = cou["co_change"]["total"]
+    for kind, part in (("cut_point", (r.get("fragility") or {}).get("cut_points")),
+                       ("identical_bodies", (r.get("duplication") or {}).get("identical_bodies")),
+                       ("same_names", (r.get("duplication") or {}).get("same_names")),
+                       ("unreferenced", r.get("dead_code")),
+                       ("unrequested_route", (r.get("apis") or {}).get("unrequested"))):
+        if kind in rows and part:
+            totals[kind] = part["total"]
+    found: dict[str, tuple[int, list[str]]] = {
+        kind: (int(totals.get(kind) or 0), [x["text"] for x in rows[kind] if x["text"]][:_EVIDENCE])
+        for kind in rows}
 
     # RULES is written most severe first, and a stable sort keeps a kind's place in it
     hits = sorted((rule for rule in RULES if found.get(rule.kind, (0, []))[0] > 0),
@@ -1011,7 +1082,8 @@ def _document(r: dict[str, Any], title: str) -> list[Block]:
     elif idx is not None:
         lines.append(["No compiler index (SCIP) of the project was read, so no edge here is "
                       "confirmed by a type checker: a call through an object whose type the "
-                      "rules cannot tell, a callback or dynamic dispatch can be missing."])
+                      "rules cannot tell, a callback or dynamic dispatch can be missing. "
+                      "`graphlore scip` names the indexer that makes one."])
     if fresh:
         lines.append(["Freshness: " + (str(fresh.get("recommendation") or "unknown")) + "."])
     if r["dirty_worktree"]:

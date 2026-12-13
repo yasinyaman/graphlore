@@ -154,14 +154,17 @@ issues — gauge how much to trust the graph).
   `graphlore_tests_for` walks only the edges the extractor resolved, for when
   you need proof rather than candidates.
 - **A compiler's answer, when the project has one.** With a SCIP index
-  (`index.scip` at the project root or in `graphlore-out/`, written by
-  `scip-python`, `scip-typescript`, `scip-go`, `rust-analyzer scip` and others;
-  `GRAPHLORE_SCIP` names another file) the graph's edges come back confirmed,
+  (`index.scip` at the project root or in `graphlore-out/`, or the indexes
+  `graphlore scip --run` writes to `graphlore-out/scip/`; `GRAPHLORE_SCIP`
+  names another file) the graph's edges come back confirmed,
   added or contradicted. `graphlore_node_details` then carries `scip` (the
   symbol's kind, signature, documentation, what it implements),
   `graphlore_package_apis` a `precise` section (each package with its version)
   and `graphlore_freshness` says which files changed after the index was
-  written (`scip.stale_files`). No index: nothing changes.
+  written (`scip.stale_files`). No index: nothing changes, and
+  `graphlore_validate` says so (`scip_hint`). `graphlore scip` is a command
+  for the user, not a tool: it names each build unit's indexer, and `--run`
+  runs the project's build, so suggest it rather than run it.
 - **Hub functions:** `graphlore_impact` and `graphlore_subgraph` list production
   callers before tests and say how many rows a budget dropped; `scope="-tests"`
   removes test code from the walk altogether.

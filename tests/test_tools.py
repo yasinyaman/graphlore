@@ -15320,3 +15320,423 @@ def test_report_names_what_a_scip_index_said_and_not_the_plugins_edges():
             return ({"healthy": True, "resolved_edges": {"plugin_edges": {}}}
                     if name == "graphlore_validate" else None)
     assert audit_report._health(NoIndex())["compiler_index"] == {}
+# --- graphlore check: the repository's gate ---------------------------------------
+
+def test_review_gates_a_new_definition_nothing_refers_to(tmp_path, monkeypatch):
+    """`--fail-on unreferenced` fails on a definition the change writes that
+    nothing refers to; one whose body alone changed under its old line is no
+    new definition, and a dead one the change did not touch is not counted."""
+    from graphlore import change_review
+
+    _review_repo(
+        tmp_path, monkeypatch,
+        {"pkg/api.py": ("from pkg.core import compute\n\n\ndef handle(x):\n    return compute(x)\n"
+                        "\n\ndef orphan():\n    return 1\n"),
+         "pkg/util.py": "def tidy(x):\n    return x + 0\n"},
+        extra_nodes=[{"id": "orphan", "label": "orphan()", "source_file": "pkg/api.py",
+                      "source_location": "L8", "file_type": "code"}],
+        extra_edges=[{"source": "api", "target": "orphan", "relation": "contains"}])
+    r = change_review.analyze("HEAD~1", "HEAD", build=False, fail_on=("unreferenced",))
+    assert r["unreferenced"] == [{"node": "orphan()", "file": "pkg/api.py", "line": 8}]
+    assert r["failed"] == ["unreferenced"]
+    assert "#### New definitions nothing refers to" in change_review.render_markdown(r)
+    # asked for nothing, it reads nothing and says nothing
+    r = change_review.analyze("HEAD~1", "HEAD", build=False)
+    assert "unreferenced" not in r and r["failed"] == []
+
+
+def test_check_gates_the_kinds_it_is_given_and_says_what_it_cannot_check(tmp_path, monkeypatch):
+    import pytest
+
+    from graphlore import gate
+
+    _report_repo(tmp_path, monkeypatch)
+    r = gate.analyze(build=False)                      # the default: every high kind
+    assert r["fail_on"] == [x.kind for x in gate.RULES if x.severity == "high"]
+    assert r["failed"] == ["runtime_import_cycle"] and r["exit_code"] == 1
+    (cycle,) = [x for x in r["findings"] if x["kind"] == "runtime_import_cycle"]
+    assert cycle["key"] == ["pkg/api.py", "pkg/core.py"] and cycle["file"] == "pkg/api.py"
+    assert cycle["new"] and cycle["gates"] and r["baseline"] is None
+    # the layer rules are high, and this project states none: listed, never passed
+    assert {x["kind"] for x in r["not_checked"]} >= {"layer_violation"}
+    assert r["cannot_check"] == []
+    # named by name, a kind that cannot be checked here is exit 2
+    r = gate.analyze(build=False, fail_on="layer_violation")
+    assert r["cannot_check"] == ["layer_violation"] and r["exit_code"] == 2
+    # a low kind is not gated by the default, and is gated when named
+    assert gate.analyze(build=False, fail_on="none")["exit_code"] == 0
+    r = gate.analyze(build=False, fail_on="unreferenced")
+    assert r["failed"] == ["unreferenced"] and r["new_failing"] == 5
+    dead = {x["evidence"] for x in r["findings"] if x["kind"] == "unreferenced"}
+    assert "orphan_0() (pkg/api.py:L8)" in dead
+    with pytest.raises(gate.CheckError, match="unknown --fail-on value 'cycles'"):
+        gate.parse_fail_on("cycles")
+
+
+def test_check_baseline_fails_only_what_is_new_and_counts_what_went(tmp_path, monkeypatch, capsys):
+    from graphlore import cli, gate
+
+    _report_repo(tmp_path, monkeypatch)
+    project = ["--project", str(tmp_path), "--no-build"]
+    assert cli.main(["check", *project, "--fail-on", "all"]) == 1
+    assert cli.main(["check", *project, "--update-baseline"]) == 0
+    base = tmp_path / gate.BASELINE
+    first = base.read_text(encoding="utf-8")
+    data = json.loads(first)
+    assert data["schema"] == 1 and data["findings"]["unreferenced"] == sorted(
+        data["findings"]["unreferenced"])
+    assert "pkg/api.py | orphan_0()" in data["findings"]["unreferenced"]
+    # nothing in it changes from run to run: no time, no line number
+    assert cli.main(["check", *project, "--update-baseline"]) == 0
+    assert base.read_text(encoding="utf-8") == first and ":L" not in first
+    capsys.readouterr()
+    assert cli.main(["check", *project, "--fail-on", "all"]) == 0
+    assert "0 new" in capsys.readouterr().out
+
+    # a new dead function fails, and is the only one named; one gone is counted
+    path = tmp_path / "graphlore-out" / "graph.json"
+    graph = json.loads(path.read_text())
+    graph["nodes"] = [n for n in graph["nodes"] if n["id"] != "orphan_2"]
+    graph["links"] = [e for e in graph["links"] if e.get("target") != "orphan_2"]
+    graph["nodes"].append({"id": "fresh", "label": "fresh()", "source_file": "pkg/api.py",
+                           "source_location": "L20", "file_type": "code", "language": "python",
+                           "community": 0})
+    graph["links"].append({"source": "api", "target": "fresh", "relation": "contains"})
+    path.write_text(json.dumps(graph))
+    server._GRAPH_CACHE.clear()
+    r = gate.analyze(build=False, fail_on="unreferenced")
+    assert [x["evidence"] for x in r["findings"] if x["new"]] == ["fresh() (pkg/api.py:L20)"]
+    assert r["baseline"]["fixed"] == {"unreferenced": 1} and r["exit_code"] == 1
+    assert "1 no longer found" in gate.render_text(r)
+    # a baseline that is no baseline is refused
+    base.write_text("[]")
+    assert cli.main(["check", *project]) == 2
+    assert "not a graphlore baseline" in capsys.readouterr().err
+
+
+def test_check_writes_sarif_and_gitlab_code_quality(tmp_path, monkeypatch, capsys):
+    from graphlore import cli, gate
+
+    _report_repo(tmp_path, monkeypatch)
+    r = gate.analyze(build=False, fail_on="all")
+    sarif = json.loads(gate.render_sarif(r))
+    assert sarif["version"] == "2.1.0"
+    run = sarif["runs"][0]
+    ids = [rule["id"] for rule in run["tool"]["driver"]["rules"]]
+    assert ids == [x.kind for x in gate.RULES]
+    assert len(run["results"]) == len(r["findings"])
+    for res in run["results"]:
+        assert ids[res["ruleIndex"]] == res["ruleId"] and res["message"]["text"]
+        assert res["level"] in ("error", "warning", "note")
+        loc = res["locations"][0]["physicalLocation"]
+        assert not loc["artifactLocation"]["uri"].startswith(("/", "./"))
+        assert loc["region"]["startLine"] >= 1
+    # the fingerprint is the finding's, whatever line it is on
+    assert len({res["partialFingerprints"]["graphlore/v1"] for res in run["results"]}) == len(
+        run["results"])
+
+    quality = gate.render_codequality(r)
+    assert len(quality) == len(r["findings"])
+    for item in quality:   # the fields GitLab requires
+        assert set(item) == {"description", "check_name", "fingerprint", "severity", "location"}
+        assert item["severity"] in ("info", "minor", "major", "critical", "blocker")
+        assert item["location"]["lines"]["begin"] >= 1
+        assert not item["location"]["path"].startswith("./")
+    # written beside the graph: a file elsewhere in the project that names
+    # definitions would count as a mention of them on the next run
+    out = tmp_path / "graphlore-out" / "quality.json"
+    assert cli.main(["check", "--project", str(tmp_path), "--no-build", "--format",
+                     "codequality", "--output", str(out)]) == 1
+    assert json.loads(out.read_text()) == quality
+    # the summary still reaches the log
+    assert "graphlore check: 1 new finding(s) fail the gate" in capsys.readouterr().err
+    # the same commit gives the same output
+    assert gate.render_sarif(gate.analyze(build=False, fail_on="all")) == gate.render_sarif(r)
+
+
+# --- graphlore review --post: GitHub, Gitea / Forgejo, GitLab -----------------------
+
+class _FakeForge:
+    """A forge's comment API on the loopback: what it was sent, and its comments.
+    ``paging=False`` answers every page with the whole list, as a forge that
+    does not page would."""
+
+    def __init__(self, kind, paging=True, refuse=None):
+        import http.server
+        import threading
+
+        self.kind, self.paging, self.refuse = kind, paging, refuse
+        self.comments, self.calls = [], []
+        fake = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _answer(self, code, data):
+                raw = json.dumps(data).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def _handle(self):
+                from urllib.parse import parse_qs, urlsplit
+
+                parts = urlsplit(self.path)
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if length else None
+                fake.calls.append((self.command, parts.path,
+                                   {k.lower(): v for k, v in self.headers.items()}, body))
+                if fake.refuse:
+                    return self._answer(fake.refuse, {"message": "no"})
+                if self.command == "GET":
+                    q = parse_qs(parts.query)
+                    page, per = int(q.get("page", ["1"])[0]), int(q.get("per_page", ["100"])[0])
+                    rows = fake.comments if not fake.paging else \
+                        fake.comments[(page - 1) * per:page * per]
+                    return self._answer(200, rows)
+                if self.command == "POST":
+                    c = {"id": 100 + len(fake.comments), "body": body["body"]}
+                    fake.comments.append(c)
+                    return self._answer(201, c)
+                cid = int(parts.path.rsplit("/", 1)[1])
+                for c in fake.comments:
+                    if c["id"] == cid:
+                        c["body"] = body["body"]
+                        return self._answer(200, c)
+                return self._answer(404, {})
+
+            do_GET = do_POST = do_PATCH = do_PUT = _handle
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_review_post_writes_one_comment_on_github_and_updates_it(tmp_path):
+    from graphlore import forge
+
+    fake = _FakeForge("github")
+    try:
+        # someone else's comments first, more than a page of them
+        fake.comments += [{"id": i, "body": f"comment {i}"} for i in range(1, 131)]
+        event = tmp_path / "event.json"
+        event.write_text(json.dumps({"pull_request": {"number": 7}}))
+        env = {"GITHUB_API_URL": fake.url, "GITHUB_REPOSITORY": "acme/shop",
+               "GITHUB_EVENT_PATH": str(event), "GRAPHLORE_FORGE_TOKEN": "s3cret-token"}
+        marker = "<!-- graphlore-review -->"
+        assert forge.post(marker + "\nfirst", marker, env=env) == \
+            "review comment posted on acme/shop#7"
+        assert forge.post(marker + "\nsecond", marker, env=env) == \
+            "review comment updated on acme/shop#7"
+        ours = [c for c in fake.comments if c["body"].startswith(marker)]
+        assert [c["body"] for c in ours] == [marker + "\nsecond"]
+        methods = [(m, p) for m, p, _h, _b in fake.calls if m != "GET"]
+        assert methods == [("POST", "/repos/acme/shop/issues/7/comments"),
+                           ("PATCH", f"/repos/acme/shop/issues/comments/{ours[0]['id']}")]
+        assert all(h.get("authorization") == "token s3cret-token" for _m, _p, h, _b in fake.calls)
+        # Gitea and Forgejo: the same API under their own root, named by hand
+        gitea = {"GRAPHLORE_FORGE_API": fake.url + "/api/v1", "GRAPHLORE_FORGE_REPO": "acme/shop",
+                 "GRAPHLORE_FORGE_PR": "9", "GRAPHLORE_FORGE_TOKEN": "t"}
+        fake.paging = False   # a forge that does not page: the search still ends
+        assert forge.post(marker + "\nx", marker, "gitea", env=gitea).endswith("acme/shop#9")
+        assert fake.calls[-1][1] == "/api/v1/repos/acme/shop/issues/comments/" + str(ours[0]["id"])
+    finally:
+        fake.close()
+
+
+def test_review_post_on_gitlab_escapes_quick_actions(tmp_path):
+    from graphlore import forge
+
+    fake = _FakeForge("gitlab")
+    try:
+        env = {"GITLAB_CI": "true", "CI_API_V4_URL": fake.url + "/api/v4",
+               "CI_PROJECT_ID": "1", "CI_MERGE_REQUEST_PROJECT_ID": "42",
+               "CI_MERGE_REQUEST_IID": "3", "GRAPHLORE_FORGE_TOKEN": "glpat-x"}
+        marker = "<!-- graphlore-review -->"
+        body = marker + "\n- `a`\n/merge\n  /close\n"
+        assert forge.post(body, marker, env=env) == "review comment posted on 42!3"
+        (sent,) = [b for m, _p, _h, b in fake.calls if m == "POST"]
+        # a line GitLab would run as a quick action is text
+        assert "\n\\/merge\n  \\/close\n" in sent["body"] and sent["body"].startswith(marker)
+        assert forge.post(body, marker, env=env).startswith("review comment updated")
+        assert [(m, p) for m, p, _h, _b in fake.calls if m != "GET"][-1] == \
+            ("PUT", "/api/v4/projects/42/merge_requests/3/notes/100")
+        assert all(h.get("private-token") == "glpat-x" for _m, _p, h, _b in fake.calls)
+    finally:
+        fake.close()
+
+
+def test_review_post_refuses_what_it_should_and_never_prints_the_token(
+        tmp_path, monkeypatch, capsys):
+    import pytest
+
+    from graphlore import change_review, forge
+
+    # no token: the job token cannot write notes, and the message says so
+    with pytest.raises(forge.ForgeError, match="job token cannot write notes"):
+        forge.target("auto", {"GITLAB_CI": "true", "CI_API_V4_URL": "https://gitlab.example/api/v4",
+                              "CI_PROJECT_ID": "1", "CI_MERGE_REQUEST_IID": "2"})
+    with pytest.raises(forge.ForgeError, match="no forge found"):
+        forge.target("auto", {})
+    with pytest.raises(forge.ForgeError, match="must be https"):
+        forge.target("github", {"GITHUB_API_URL": "http://forge.example",
+                                "GITHUB_REPOSITORY": "a/b", "GRAPHLORE_FORGE_PR": "1",
+                                "GITHUB_TOKEN": "t"})
+    fake = _FakeForge("github", refuse=403)
+    try:
+        env = {"GRAPHLORE_FORGE_API": fake.url, "GRAPHLORE_FORGE_REPO": "a/b",
+               "GRAPHLORE_FORGE_PR": "1", "GRAPHLORE_FORGE_TOKEN": "s3cret-token"}
+        with pytest.raises(forge.ForgeError) as err:
+            forge.post("x", "x", "github", env=env)
+        assert "fork" in str(err.value) and "s3cret" not in str(err.value)
+
+        # through the review: a comment that cannot be written changes no exit code
+        _review_repo(tmp_path, monkeypatch, {"pkg/util.py": "def tidy(x):\n    return x + 0\n"})
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        assert change_review.run("HEAD~1", "HEAD", build=False, output=str(tmp_path / "r.md"),
+                                 post="github") == 0
+        err_text = capsys.readouterr().err
+        assert "warning: the review was not posted" in err_text and "s3cret" not in err_text
+        # offline, nothing is sent at all
+        before = len(fake.calls)
+        monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
+        assert change_review.run("HEAD~1", "HEAD", build=False, output=str(tmp_path / "r.md"),
+                                 post="github") == 0
+        assert "GRAPHLORE_OFFLINE=1" in capsys.readouterr().err and len(fake.calls) == before
+    finally:
+        fake.close()
+
+
+# --- graphlore scip: the indexers that make the compiler index ----------------------
+
+def _build_units_project(tmp_path):
+    files = {
+        "pyproject.toml": "[project]\nname = 'x'\n",
+        "web/package.json": "{}",
+        "web/src/main.ts": "export const a = 1\n",
+        "svc/go.mod": "module svc\n",
+        "tools/go.mod": "module tools\n",
+        "crates/Cargo.toml": "[workspace]\n",
+        "crates/core/Cargo.toml": "[package]\n",
+        "jvm/pom.xml": "<project/>",
+        "dotnet/App.sln": "",
+        "dotnet/App/App.csproj": "<Project/>",
+        "composer.json": "{}",
+        "build/compile_commands.json": "[]",
+        "node_modules/dep/go.mod": "module dep\n",     # never looked in
+        "graphlore-out/graph.json": json.dumps(
+            {"graph": {"engine": "graphlore", "languages": {"python": 1, "kotlin": 2, "ruby": 1}},
+             "nodes": [], "links": []}),
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+
+
+def test_scip_names_the_indexer_of_each_build_unit(tmp_path):
+    from graphlore import scip_index
+
+    _build_units_project(tmp_path)
+    units, uncovered = scip_index.units(tmp_path)
+    got = {(u.name(), u.indexer, u.directory, u.runnable) for u in units}
+    assert got == {
+        ("python", "scip-python", ".", True),
+        ("typescript-web", "scip-typescript", "web", True),     # no tsconfig: inferred
+        ("go-svc", "scip-go", "svc", True), ("go-tools", "scip-go", "tools", True),
+        ("rust-crates", "rust-analyzer", "crates", True),       # the workspace, not its member
+        ("java-jvm", "scip-java", "jvm", True),
+        ("csharp-dotnet", "scip-dotnet", "dotnet", True),       # the solution, not its project
+        ("cpp", "scip-clang", ".", True),
+        ("php", "scip-php", ".", False),                        # it writes index.scip itself
+    }
+    by = {u.name(): u for u in units}
+    out = str(tmp_path / "graphlore-out" / "scip" / "java-jvm.scip")
+    assert by["java-jvm"].command(tmp_path) == [
+        "scip-java", "index", "--output", out, "--", "test-compile", "-DskipTests"]
+    assert by["cpp"].command(tmp_path)[1] == "--compdb-path=build/compile_commands.json"
+    assert "--infer-tsconfig" in by["typescript-web"].argv
+    # what the graph holds and no unit covers is said, with why; nothing is made up
+    assert {x["language"]: x["why"] for x in uncovered}.keys() == {"kotlin", "ruby"}
+    assert "K2JVMCompiler" in uncovered[0]["why"]
+    text = scip_index.render_text(scip_index.status(tmp_path))
+    assert "cd svc && scip-go --output ../graphlore-out/scip/go-svc.scip" in text
+    assert "by hand: vendor/bin/scip-php" in text
+    # --lang keeps those
+    assert [u["name"] for u in scip_index.status(tmp_path, {"go"})["units"]] == ["go-svc",
+                                                                                 "go-tools"]
+
+
+def test_scip_run_writes_each_index_where_the_reader_finds_it(tmp_path, monkeypatch, capsys):
+    import os
+    import stat
+
+    from graphlore import cli, scip
+
+    _build_units_project(tmp_path)
+    bin_dir = tmp_path.parent / f"{tmp_path.name}-bin"
+    bin_dir.mkdir()
+    # a scip-go that writes its --output, and records where it ran and how
+    fake = bin_dir / "scip-go"
+    fake.write_text("#!/bin/sh\npwd >> \"$LOG\"\necho \"$@\" >> \"$LOG\"\n"
+                    "while [ $# -gt 0 ]; do\n"
+                    "  [ \"$1\" = --output ] && printf x > \"$2\"; shift\ndone\n")
+    # a scip-python that fails and writes half an index
+    bad = bin_dir / "scip-python"
+    # its arguments: index . --project-name NAME --output PATH
+    bad.write_text("#!/bin/sh\nprintf half > \"$6\"\nexit 3\n")
+    for f in (fake, bad):
+        f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin")
+    monkeypatch.setenv("LOG", str(tmp_path.parent / f"{tmp_path.name}.log"))
+    made = tmp_path / "graphlore-out" / "scip"
+    made.mkdir(parents=True)
+    (made / "python.scip").write_text("before")             # an earlier index
+
+    assert cli.main(["scip", "--project", str(tmp_path), "--run"]) == 1   # one failed
+    err = capsys.readouterr().err
+    assert "go-svc: written graphlore-out/scip/go-svc.scip" in err
+    assert "python: failed: exit 3" in err
+    assert "rust-crates: skipped: rust-analyzer is not installed" in err
+    assert "php: skipped: not runnable as it is" in err
+    assert (made / "go-svc.scip").read_text() == "x" and (made / "go-tools.scip").is_file()
+    # a failed run leaves the index before it as it was, and no half-written one
+    assert (made / "python.scip").read_text() == "before"
+    assert list((made / ".part").iterdir()) == []
+    log = (tmp_path.parent / f"{tmp_path.name}.log").read_text().splitlines()
+    assert log[0] == str((tmp_path / "svc").resolve())                  # run in its module
+    # the reader finds them with no setting, and not the temporary directory
+    files = [f.name for f in scip.index_files(tmp_path)]
+    assert files == ["go-svc.scip", "go-tools.scip", "python.scip"]
+
+    # offline, nothing runs
+    monkeypatch.setenv("GRAPHLORE_OFFLINE", "1")
+    assert cli.main(["scip", "--project", str(tmp_path), "--run"]) == 2
+    assert "GRAPHLORE_OFFLINE=1" in capsys.readouterr().err
+    # without --run it only says what it would do
+    assert cli.main(["scip", "--project", str(tmp_path), "--format", "json"]) == 0
+    status = json.loads(capsys.readouterr().out)
+    assert {u["name"]: u["index"] for u in status["units"]}["go-svc"] == \
+        "graphlore-out/scip/go-svc.scip"
+
+
+def test_validate_points_to_graphlore_scip_when_no_index_was_read(tmp_path, monkeypatch):
+    _write_graph(tmp_path, {"graph": {"engine": "graphlore", "languages": {"java": 1}},
+                            "nodes": [{"id": "a", "label": "A", "source_file": "A.java",
+                                       "source_location": "L1"}], "links": []})
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    got = json.loads(server.graphlore_validate(as_json=True))
+    assert got["scip_hint"] == "graphlore scip" and got["resolved_edges"] == {}
+    assert "`graphlore scip` (a command, not a tool)" in server.graphlore_validate()
+    # a graph of no language an indexer reads gets no such line
+    (tmp_path / "graphlore-out" / "graph.json").write_text(json.dumps(
+        {"graph": {"engine": "graphlore", "languages": {"ruby": 1}}, "nodes": [], "links": []}))
+    server._GRAPH_CACHE.clear()
+    assert "scip_hint" not in json.loads(server.graphlore_validate(as_json=True))

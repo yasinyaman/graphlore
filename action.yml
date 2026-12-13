@@ -1,7 +1,7 @@
 name: graphlore review
 description: >-
   Code-graph PR review: touched definitions, dependents, tests, new import
-  cycles and layer violations. 14 languages.
+  cycles and layer violations; optionally a whole-repository gate. 14 languages.
 author: yasinyaman
 branding:
   icon: git-pull-request
@@ -18,7 +18,8 @@ inputs:
     description: >-
       Comma-separated gates that fail the step: cycle (a runtime import loop
       closed on a changed line), layer (a .graphlore-layers.json rule broken on a changed
-      line), untested (a changed definition no test reaches). Empty: report only.
+      line), untested (a changed definition no test reaches), unreferenced (a
+      definition the change writes that nothing refers to). Empty: report only.
     required: false
     default: ""
   hops:
@@ -32,7 +33,8 @@ inputs:
   comment:
     description: >-
       "true": post the report on the pull request, updating its own earlier
-      comment. Needs `pull-requests: write`; a pull request from a fork gets
+      comment (`graphlore review --post`: GitHub, and Gitea or Forgejo
+      runners). Needs `pull-requests: write`; a pull request from a fork gets
       the job summary only.
     required: false
     default: "true"
@@ -50,6 +52,31 @@ inputs:
     description: The token that posts the comment.
     required: false
     default: ${{ github.token }}
+  scip:
+    description: >-
+      "true": before the review, run the SCIP indexers installed on the runner
+      (`graphlore scip --run`), so the review's dependents and tests follow
+      the compiler's edges too. Install them in an earlier step; one missing
+      is skipped and one that fails is a warning.
+    required: false
+    default: "false"
+  check:
+    description: >-
+      "true": also run `graphlore check` on the whole repository after the
+      review (a gate against .graphlore-baseline.json), with its SARIF file in
+      the `sarif` output for github/codeql-action/upload-sarif.
+    required: false
+    default: "false"
+  check-fail-on:
+    description: >-
+      The kinds `graphlore check` fails on: a kind (runtime_import_cycle,
+      unreferenced, ...), a severity (high, medium, low), all or none.
+    required: false
+    default: "high"
+  baseline:
+    description: The findings already known, relative to `project`.
+    required: false
+    default: ".graphlore-baseline.json"
 
 outputs:
   exit-code:
@@ -58,6 +85,12 @@ outputs:
   report:
     description: The path of the Markdown report.
     value: ${{ steps.review.outputs.report }}
+  check-exit-code:
+    description: "`graphlore check`'s: 0 passed, 1 a new finding fails, 2 no check. Empty without `check`."
+    value: ${{ steps.check.outputs.exit-code }}
+  sarif:
+    description: The path of `graphlore check`'s SARIF file. Empty without `check`.
+    value: ${{ steps.check.outputs.sarif }}
 
 runs:
   using: composite
@@ -78,6 +111,14 @@ runs:
           python -m pip install --quiet "${ACTION_PATH}[engine]"
         fi
 
+    - name: Compiler index
+      if: inputs.scip == 'true'
+      shell: bash
+      working-directory: ${{ inputs.project }}
+      run: |
+        graphlore scip --run || echo "::warning::a SCIP indexer failed (see the log above);" \
+          "the review reads the graph's own edges for that part"
+
     - name: Review
       id: review
       shell: bash
@@ -86,44 +127,54 @@ runs:
         BASE: ${{ inputs.base || github.event.pull_request.base.sha }}
         FAIL_ON: ${{ inputs.fail-on }}
         HOPS: ${{ inputs.hops }}
+        POST: ${{ inputs.comment == 'true' && github.event.pull_request.number && 'github' || '' }}
+        GRAPHLORE_FORGE_TOKEN: ${{ inputs.token }}
       run: |
         report="$RUNNER_TEMP/graphlore-review.md"
         set +e
         graphlore review --base "${BASE:-HEAD~1}" --fail-on "$FAIL_ON" --hops "$HOPS" \
-          --output "$report"
+          --output "$report" ${POST:+--post "$POST"}
         code=$?
         set -e
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
         echo "report=$report" >> "$GITHUB_OUTPUT"
-        if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+        if [ -f "$report" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+        fi
         if [ "$code" = 2 ]; then
           echo "::error::graphlore review could not run (see the log above). A pull request" \
                "needs the history of both commits: actions/checkout with fetch-depth: 0."
         fi
 
-    - name: Comment on the pull request
-      if: inputs.comment == 'true' && github.event.pull_request.number && steps.review.outputs.exit-code != '2'
+    - name: Check the repository
+      id: check
+      if: inputs.check == 'true'
       shell: bash
+      working-directory: ${{ inputs.project }}
       env:
-        GH_TOKEN: ${{ inputs.token }}
-        REPO: ${{ github.repository }}
-        PR: ${{ github.event.pull_request.number }}
-        REPORT: ${{ steps.review.outputs.report }}
+        FAIL_ON: ${{ inputs.check-fail-on }}
+        BASELINE: ${{ inputs.baseline }}
       run: |
-        marker='<!-- graphlore-review -->'
-        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-               --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1) || id=""
-        if [ -n "$id" ]; then
-          gh api --method PATCH "repos/$REPO/issues/comments/$id" -F "body=@$REPORT" >/dev/null \
-            || echo "::warning::could not update the review comment (a read-only token?)"
-        else
-          gh api --method POST "repos/$REPO/issues/$PR/comments" -F "body=@$REPORT" >/dev/null \
-            || echo "::warning::could not post the review comment (a pull request from a fork has a read-only token; the job summary has the report)"
+        sarif="$RUNNER_TEMP/graphlore-check.sarif"
+        set +e
+        graphlore check --no-build --fail-on "$FAIL_ON" --baseline "$BASELINE" \
+          --format sarif --output "$sarif" 2> "$RUNNER_TEMP/graphlore-check.txt"
+        code=$?
+        set -e
+        cat "$RUNNER_TEMP/graphlore-check.txt" >&2
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        echo "sarif=$sarif" >> "$GITHUB_OUTPUT"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          { echo; echo '```text'; cat "$RUNNER_TEMP/graphlore-check.txt"; echo '```'; } \
+            >> "$GITHUB_STEP_SUMMARY"
         fi
 
     - name: Gate
-      if: steps.review.outputs.exit-code != '0'
+      if: steps.review.outputs.exit-code != '0' || (steps.check.outputs.exit-code && steps.check.outputs.exit-code != '0')
       shell: bash
       env:
-        CODE: ${{ steps.review.outputs.exit-code }}
-      run: exit "$CODE"
+        REVIEW: ${{ steps.review.outputs.exit-code }}
+        CHECK: ${{ steps.check.outputs.exit-code }}
+      run: |
+        if [ "$REVIEW" != 0 ]; then exit "$REVIEW"; fi
+        exit "$CHECK"

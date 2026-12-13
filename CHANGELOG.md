@@ -42,6 +42,51 @@ All notable changes to this project are documented here. The format is based on
   not load. `examples/plugin-markers` is a complete one: TODO / FIXME comments
   as a tool and a report section, and the dependencies a `graphlore: uses`
   comment declares as edges.
+- **`graphlore check`: the repository's quality gate for CI.** It reads the
+  whole repository the way `graphlore report` does, with every row of each
+  kind of its register (import cycles, layer rules, unreferenced code,
+  identical bodies, shared state, …), and exits 1 on a finding of a kind
+  `--fail-on` names (default `high`; kinds, severities, `all`, `none`). With
+  `.graphlore-baseline.json` (`--update-baseline` writes it) only a finding the
+  baseline does not hold fails, so a codebase with old cycles can still stop a
+  new one; a finding is keyed by what it is, never by a line, so moving code
+  keeps it the same finding, and the file is the same bytes for the same
+  findings. A kind named by name that the project gives no way to check (no
+  `.graphlore-layers.json`, a history too short) is exit 2, never a silent
+  pass. Formats: text, JSON, SARIF 2.1.0 (GitHub code scanning) and GitLab's
+  Code Quality report (the merge request widget, no token). `docs/check.md`.
+- **`graphlore review --post`: one comment on GitHub, Gitea, Forgejo or
+  GitLab**, found again by `<!-- graphlore-review -->` and updated on each
+  push. Where to post is read from the CI's own variables (`GITHUB_API_URL`,
+  which Gitea's and Forgejo's runners set too; GitLab's `CI_API_V4_URL`,
+  `CI_MERGE_REQUEST_IID`), or from `GRAPHLORE_FORGE_API`, `_REPO`, `_PR` on
+  another CI. The token comes from the environment only
+  (`GRAPHLORE_FORGE_TOKEN`, else `GITHUB_TOKEN` / `GITEA_TOKEN`; on GitLab a
+  token with the `api` scope, since the job token cannot write notes) and is
+  never printed; the API root must be `https`. A line of a GitLab note that
+  starts with `/` is escaped, so nothing the review quotes runs as a quick
+  action. A comment that cannot be written (a fork's read-only token) is a
+  warning and never changes the exit code; `GRAPHLORE_OFFLINE=1` refuses it.
+- **`graphlore review --fail-on unreferenced`**: a definition the change
+  writes that nothing refers to fails the gate, and the report lists it under
+  "New definitions nothing refers to".
+- **`graphlore scip`: the SCIP indexer of each build unit, and `--run` to make
+  the index.** It finds the units by their build files (Python at the root,
+  each `tsconfig.json` or `package.json`, each `go.mod`, Cargo, Maven, Gradle,
+  sbt, `.sln` / `.csproj`, `compile_commands.json`) and prints each one's
+  indexer, the exact command, whether it is on `PATH` and whether its index is
+  there. `--run` runs the installed ones (an argv list, no shell, a time limit
+  of `GRAPHLORE_SCIP_TIMEOUT` seconds) and writes `graphlore-out/scip/<unit>.scip`,
+  keeping the last good index when one fails. Kotlin, PHP, Ruby and Swift get
+  the reason there is no simple path. It runs the project's build, so it is a
+  command and never a tool, and `GRAPHLORE_OFFLINE=1` refuses `--run`.
+- **The Action takes `scip`, `check`, `check-fail-on` and `baseline`**, and
+  gives `check-exit-code` and `sarif` (for `github/codeql-action/upload-sarif`).
+  Its comment is now written by `graphlore review --post`, so the same Action
+  runs on Gitea and Forgejo runners.
+- **`examples/ci/gitlab-ci.yml` and `examples/ci/gitea-workflow.yml`**: a
+  review note and a Code Quality report on GitLab, the Action on Gitea and
+  Forgejo.
 
 ### Changed
 - **`graphlore_neighbors` says where each neighbor is.** A row carries the
@@ -80,6 +125,24 @@ All notable changes to this project are documented here. The format is based on
   (`engine.py`'s line and the arrow to `graphlore-engine`). It names omp among
   the clients, and the audit report beside the review a terminal or a CI job
   runs.
+- **The SCIP indexes `graphlore scip --run` writes are read with no setting**:
+  `GRAPHLORE_SCIP=auto` reads every `graphlore-out/scip/*.scip` beside
+  `index.scip`, each by its own root, so a repository of several Go modules or
+  languages needs no list.
+- **`graphlore_validate` says when no SCIP index was read** and the graph holds
+  a language an indexer covers (`scip_hint`: `graphlore scip`), and the
+  precision line when one was; `graphlore_freshness` names `graphlore scip
+  --run` for an index older than the code, and the report's "no compiler
+  index" line names `graphlore scip`.
+- **graphify is gone from the package's metadata**: the plugin manifests'
+  keyword is `code-graph`, `pyproject.toml` no longer links graphify's
+  repository, `graph.html` leaves the engine blank for a graph.json another
+  tool wrote instead of naming graphify, and `docs/configuration.md` describes
+  graphlore beside any other code-graph MCP server.
+- **`docs/comparison.md` read again from each project's own pages
+  (2026-12-12)**: codebase-memory-mcp's language count, GitNexus's
+  pull-request review offer and graphify's two licences, and graphlore's own
+  row with `check`, `--post` and `scip`.
 
 ### Fixed
 - **A build `GRAPHLORE_RESTRICT_PATHS` refuses is an error over MCP.** The

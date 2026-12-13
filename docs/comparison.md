@@ -3,7 +3,7 @@
 graphlore sits beside tools an agent may already have: a language server, the
 client's own code search, and other MCP servers built on a code graph. This
 page says what each is for, from the projects' own pages, read on
-2026-11-23. Projects change quickly: each row names its source, and a claim we
+2026-12-12. Projects change quickly: each row names its source, and a claim we
 could not read there is left out rather than guessed.
 
 Back to the [README](../README.md) · [Concepts](concepts.md) · [Benchmark](benchmark.md)
@@ -66,13 +66,13 @@ breaks) is one call away.
 
 | Project | License | Built on | Notes from its page |
 |---|---|---|---|
-| graphlore | MIT | Rust engine (tree-sitter) + Python server | 14 languages; 33 tools (12 by default); `graphlore review` and a GitHub Action; `graphlore report`, the repository as one audit document; no model, no network needed |
-| [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | MIT | C, tree-sitter | 17 MCP tools; 164 languages by its badge; "follow a call across services"; indexing and queries "need no hosted service or API key"; a paper, [arXiv:2603.27277](https://arxiv.org/abs/2603.27277) |
-| [GitNexus](https://github.com/abhigyanpatwari/GitNexus) | PolyForm Noncommercial 1.0.0 | graph database | `analyze` "registers Claude Code hooks" and writes context files; a unified multi-repository graph is listed under its enterprise offer |
+| graphlore | MIT | Rust engine (tree-sitter) + Python server | 14 languages; 33 tools (12 by default); `graphlore review` (a comment on GitHub, Gitea, Forgejo or GitLab) and a GitHub Action; `graphlore report`, the repository as one audit document; `graphlore check`, a CI gate with a baseline, SARIF and GitLab Code Quality; `graphlore scip` runs the compilers' indexers; no model, no network needed |
+| [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) | MIT | C, tree-sitter | 17 MCP tools; 165 languages by its badge; "follow a call across services"; indexing and queries "need no hosted service or API key"; a paper, [arXiv:2603.27277](https://arxiv.org/abs/2603.27277) |
+| [GitNexus](https://github.com/abhigyanpatwari/GitNexus) | PolyForm Noncommercial 1.0.0 | graph database | `analyze` "registers Claude Code hooks" and writes context files; a unified multi-repository graph and a pull-request review ("automated blast radius analysis on pull requests") are listed under its enterprise offer |
 | [Serena](https://github.com/oraios/serena) | GPL-3.0-or-later (its SolidLSP part MIT) | language servers (or a paid JetBrains backend) | symbol-level reading **and editing** (replace a symbol's body, insert, safe delete) and a memory system |
 | [code-review-graph](https://github.com/tirth8205/code-review-graph) | MIT | tree-sitter + SQLite | "shows what a change can break" with a risk score; a composite GitHub Action with a comment updated on each push and an optional `fail-on-risk` gate |
 | [Claude Context](https://github.com/zilliztech/claude-context) | MIT | hybrid BM25 + dense vectors | embeddings from OpenAI, VoyageAI, Ollama or Gemini; a vector database, Milvus or Zilliz Cloud (its quick start uses Zilliz Cloud) |
-| [Graphify](https://github.com/Graphify-Labs/graphify) | Apache-2.0 ([`graphifyy` on PyPI](https://pypi.org/project/graphifyy/)) | tree-sitter | the CLI graphlore built its graphs with before 0.9.0; graphlore has its own engine now and, since 0.10.0, no longer reads a `graph.json` Graphify wrote (see the [roadmap](native-engine.md#roadmap)) |
+| [Graphify](https://github.com/Graphify-Labs/graphify) | Apache-2.0 and MIT (two licence files; [`graphifyy` on PyPI](https://pypi.org/project/graphifyy/)) | tree-sitter | the CLI graphlore built its graphs with before 0.9.0; graphlore has its own engine now and, since 0.10.0, no longer reads a `graph.json` Graphify wrote (see the [roadmap](native-engine.md#roadmap)) |
 
 Where graphlore differs from most of them: its replies are budgeted and say
 what they cut; its edges carry their confidence; it reads shared state and
