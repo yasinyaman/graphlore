@@ -607,6 +607,9 @@ All notable changes to this project are documented here. The format is based on
   in six languages. Walked from such a field, the walk goes on as before.
 
 ### Fixed
+- **`graphlore_impact(relations="code")` walks `spawns`**, as `"calls"`
+  already did: a function handed to a thread is called there, yet the
+  wider preset left it out.
 - **`graphlore_impact` and the viewer's impact view no longer walk a
   manifest's package edges** (`depends_on`, `includes`) unless `relations`
   names them: a package that declares a dependency or holds a file is not

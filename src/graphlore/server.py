@@ -5103,7 +5103,7 @@ _IMPACT_CODE_RELATIONS = frozenset({
     # graphify >= 0.9: an interface method to its implementations, a class
     # constant, a static property
     "dispatches_to", "references_constant", "uses_static_prop",
-}) | _HTTP_RELATIONS
+}) | _HTTP_RELATIONS | _SPAWN_RELATIONS
 _DATAFLOW_NOTE = (
     "Data flow by field and variable: a writer, what it writes, the code that reads it, "
     "what that code writes, and on. Two objects of one type share a field's node, and a "

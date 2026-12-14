@@ -10286,6 +10286,9 @@ def test_graphify_09_relations_are_containment_or_code():
     assert {"defines", "case_of"} <= server._CYCLE_IGNORED_RELATIONS
     assert {"dispatches_to", "references_constant", "uses_static_prop"} \
         <= server._IMPACT_CODE_RELATIONS
+    # "code" walks every edge the narrower presets do (a spawn is a call)
+    for preset in ("calls", "imports", "types"):
+        assert server.IMPACT_RELATION_PRESETS[preset] <= server._IMPACT_CODE_RELATIONS, preset
 
 
 def test_enum_case_edges_form_no_cycle_and_no_reference(tmp_path, monkeypatch):
