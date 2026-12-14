@@ -375,7 +375,7 @@ const RELATION_GROUPS = {
   documents: ["documents", "cites"],
 };
 // how the impact view walks a relation: viz.impact_walk (graphlore_impact's skip sets)
-const IMPACT_NEVER = ["rationale_for"];
+const IMPACT_NEVER = ["rationale_for", "depends_on", "includes"];
 const IMPACT_FROM_STATE = ["reads", "writes", "couples_with"];
 const MAX_COMMUNITIES = 300;
 const TEST_DIR_PARTS = new Set(["test", "tests", "spec", "specs", "__tests__", "testing", "e2e"]);

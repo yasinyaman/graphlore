@@ -45,6 +45,7 @@ from .graph import (
     _DOCUMENT_RELATIONS,
     _HTTP_RELATIONS,
     _IMPORT_RELATIONS,
+    _PACKAGE_RELATIONS,
     _STATE_RELATIONS,
     _edge_ends,
     _edge_rel,
@@ -99,9 +100,10 @@ def relation_group(rel: str) -> str:
 
 
 # How graphlore_impact walks a relation by default (server.py's skip sets):
-# 1 always, 0 never (a docstring describes code, it does not depend on it),
-# 2 only from a state node (its readers and writers are its dependents).
-_IMPACT_NEVER = frozenset({"rationale_for"})
+# 1 always, 0 never (a docstring describes code, it does not depend on it,
+# nor does a manifest's package that declares or holds it), 2 only from a
+# state node (its readers and writers are its dependents).
+_IMPACT_NEVER = frozenset({"rationale_for"}) | _PACKAGE_RELATIONS
 _IMPACT_FROM_STATE = _STATE_RELATIONS | _COUPLING_RELATIONS
 
 

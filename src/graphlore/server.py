@@ -5141,7 +5141,7 @@ _IMPACT_MEMBER_RELATIONS = _CONTAINMENT_RELATIONS
 # at the code it describes. Left out of the walk unless asked for by name. (A
 # document's `documents` edge is walked: the pages that describe a definition
 # are part of what changing it touches.)
-_IMPACT_SKIPPED_RELATIONS = frozenset({"rationale_for"})
+_IMPACT_SKIPPED_RELATIONS = frozenset({"rationale_for"}) | _PACKAGE_RELATIONS
 
 
 def _is_extracted_edge(e: dict) -> bool:
@@ -5252,11 +5252,9 @@ def graphlore_impact(
             if _edge_rel(e).strip().lower() in _IMPACT_MEMBER_RELATIONS
         ]
 
-    # A docstring is not a dependent. Walked only when asked for by name.
-    skip = (
-        frozenset() if rel_filter is not None and "rationale_for" in rel_filter
-        else _IMPACT_SKIPPED_RELATIONS
-    )
+    # A docstring is not a dependent, nor is a manifest's package declaring or
+    # holding the code (`depends_on`, `includes`). Walked only when asked for by name.
+    skip = _IMPACT_SKIPPED_RELATIONS - (rel_filter or frozenset())
     # Shared state is walked when asked for, by name or with shared_state=True,
     # and from a variable itself (its readers and writers are its dependents).
     walk_state = (

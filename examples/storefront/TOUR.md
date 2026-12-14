@@ -1,6 +1,6 @@
 # Storefront tour
 
-What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.13.0 and its native engine 0.5.86; the script fails when a reply stops containing what its step claims.
+What graphlore answers about the [Storefront sample application](README.md): a FastAPI backend, a TypeScript web client and a Go worker that share one HTTP API, one database and one environment. Each reply below is a graphlore tool's own, cut to its first lines where long. Written by `python examples/storefront/tour.py --markdown examples/storefront/TOUR.md` with graphlore 0.13.0 and its native engine 0.5.87; the script fails when a reply stops containing what its step claims.
 
 ## 0. Build the graph
 
@@ -9,7 +9,7 @@ graphlore_build()
 ```
 
 ```text
-native engine 0.5.86: 225 nodes, 659 edges from 41 source files (3 languages) and 1 document
+native engine 0.5.87: 228 nodes, 674 edges from 41 source files (3 languages) and 1 document
   python 27 files, 86 definitions · typescript 9 files, 39 definitions · go 5 files, 19 definitions
   resolved: go 63 edges (1 inferred), 31 unresolved · javascript/typescript 118 edges (18 inferred), 74 unresolved · python 296 edges (28 inferred), 139 unresolved
     unresolved: a call or a type name that no definition of the project answers; most are a library's or a builtin's
@@ -31,7 +31,7 @@ graphlore_overview()
 ```
 
 ```text
-225 nodes, 659 edges, 10 communities, no surprise flags (graphlore_surprises computes candidates).
+228 nodes, 674 edges, 10 communities, no surprise flags (graphlore_surprises computes candidates).
 
 Top 8 god nodes:
   Order (api/models.py:L29) — degree 25
@@ -45,7 +45,7 @@ Top 8 god nodes:
 
 Graph age: built at HEAD (graphlore_freshness for detail).
 
-Left out of analysis: 24 external node(s) (scope="+external" or "all" to include).
+Left out of analysis: 27 external node(s) (scope="+external" or "all" to include).
 
 Suggested next steps: graphlore_locate("<natural-language question>"); graphlore_subgraph("Order (api/models.py:L29)"); graphlore_communities(); graphlore_surprises()
 
@@ -133,18 +133,18 @@ graphlore_impact('apply_discount', hops=6, budget_tokens=2500, scope='-tests')
   CheckoutPage  (distance 6 via .refreshQuote())  [method]  web/src/pages/checkout.ts:L16
   catalog.ts  (distance 6 via client.ts)  [imports_from]  web/src/pages/catalog.ts:L1
   main.ts  (distance 6 via checkout.ts)  [imports_from]  web/src/main.ts:L3
-  .submit()  (distance 6 via submitOrder())  [calls]  web/src/pages/checkout.ts:L23
   cart.ts  (distance 6 via client.ts)  [imports_from]  web/src/lib/cart.ts:L1
+  .submit()  (distance 6 via submitOrder())  [calls]  web/src/pages/checkout.ts:L23
   start()  (distance 6 via .refreshQuote())  [calls, inferred]  web/src/main.ts:L14
   orderStatus.ts  (distance 6 via client.ts)  [imports_from]  web/src/pages/orderStatus.ts:L1
   .setDiscountCode()  (distance 6 via .refreshQuote())  [calls]  web/src/pages/checkout.ts:L13
-Chokepoints (every path to the start from these many of the 32 walked runs through them): quote() (26), place_order() (9), quote_cart() (4), create_order() (3), checkout.py (3), +4 more
-… (2 more lines)
+(1 docstring/rationale node(s) left out — they describe code, they do not depend on it.)
+… (3 more lines)
 ```
 
 The walk leaves Python through the route `quote_cart` serves, enters TypeScript at the `fetch` that requests it and ends at the checkout page. It also names the section of `docs/architecture.md` that describes the function. A language server stops at the first of these borders.
 
-**Cost:** 906 tokens, one call. By hand: the 14 file(s) the reply names, 3,602 tokens (4.0×).
+**Cost:** 931 tokens, one call. By hand: the 14 file(s) the reply names, 3,602 tokens (3.9×).
 
 ## 4. From a click to the database
 
@@ -182,7 +182,7 @@ graphlore_routes()
   GET /api/v1/orders/{order_id} -> get_order()  (api/routes/orders.py:28)  [fastapi]  requested by 1
   POST /api/v1/orders/{order_id}/ship -> ship_order()  (api/routes/orders.py:36)  [fastapi]  requested by 1
 
-Left out of scope: 24 external node(s), 7 test node(s) (scope="+external +tests" or "all" to include).
+Left out of scope: 27 external node(s), 7 test node(s) (scope="+external +tests" or "all" to include).
 ```
 
 Eight routes with full paths. Six are requested from the web client or the Go worker; `PUT …/price` and `/healthz` have no caller in the repository.
@@ -209,7 +209,7 @@ Shared state: 4 variable(s)/field(s) written in one file and read or written in 
   [medium 3] PRICE_CACHE (variable, api/cache.py): written by change_price(), unit_price() — 1 pair(s) with no call path
       1 of 1 pair(s) share it with no call path between them
 
-Left out of scope: 24 external node(s) (scope="+external" or "all" to include).
+Left out of scope: 27 external node(s) (scope="+external" or "all" to include).
 ```
 
 The reply's *Shared state* part: the Python API writes the `orders` table and the Go worker reads it; `change_price` and `unit_price` meet only in `PRICE_CACHE`; the cart badge hears the cart through an event. None of these pairs has a call path, in any direction.
@@ -227,7 +227,7 @@ graphlore_impact('change_price', shared_state=True, scope='-tests')
 ```text
 14 node(s) depend on change_price() (≤3 hops, direction=dependents):
   catalog.py (api/services/catalog.py:L1)  (distance 1)  [contains]  api/services/catalog.py:L15
-  PRICE_CACHE  (distance 1)  [written_by]  api/services/catalog.py:L20
+  PRICE_CACHE  (distance 1)  [written_by, delete]  api/services/catalog.py:L20
   unit_price()  (distance 1)  [couples_with]  api/services/pricing.py:L13
   put_price()  (distance 1)  [calls]  api/routes/catalog.py:L24
   pricing.py  (distance 2 via unit_price())  [contains]  api/services/pricing.py:L10
@@ -248,7 +248,7 @@ Left out of scope: 7 test node(s) (scope="+tests" or "all" to include).
 
 With `shared_state=True` the walk goes through the variable to its other writer, `unit_price`, and from there to every quote.
 
-**Cost:** 449 tokens, one call. By hand: the 8 file(s) the reply names, 1,865 tokens (4.2×).
+**Cost:** 451 tokens, one call. By hand: the 8 file(s) the reply names, 1,865 tokens (4.1×).
 
 ## 8. One setting, two programs
 
@@ -286,7 +286,7 @@ Call cycles (functions calling each other): none.
 Other dependency cycles (references / inherits / uses ...): none.
 (7 import(s) of a module's own package __init__ ignored for import cycles.)
 
-Left out of scope: 24 external node(s) (scope="+external" or "all" to include).
+Left out of scope: 27 external node(s) (scope="+external" or "all" to include).
 ```
 
 Two loops, told apart: `checkout` and `inventory` import each other at module level (it can fail at start-up); the loop through `notifications` needs an import written inside a function, so it cannot.
@@ -308,7 +308,7 @@ api/routes (may import: api/services, api/models.py) — 2 violation(s):
   api/routes/health.py:L6  imports api/repositories/__init__.py
   api/routes/health.py:L6  imports api/repositories/db.py
 
-Left out of scope: 24 external node(s) (scope="+external" or "all" to include).
+Left out of scope: 27 external node(s) (scope="+external" or "all" to include).
 ```
 
 `.graphlore-layers.json` says routes may import services only. One route reaches into the repositories, with the line of the import.
@@ -336,7 +336,7 @@ Unreferenced (8 of 8):
   .remove() [method]  web/src/lib/cart.ts:13  mentions: 0  — public method of a class used elsewhere: unused here, may be API
   .setDiscountCode() [method]  web/src/pages/checkout.ts:11  mentions: 0  — public method of a class used elsewhere: unused here, may be API
 
-Left out of scope: 24 external node(s) (scope="+external" or "all" to include).
+Left out of scope: 27 external node(s) (scope="+external" or "all" to include).
 ```
 
 Definitions nothing in the graph refers to, in Python and TypeScript, each checked against the rest of the text for a mention. Read with step 9: `expire_unpaid` is the only reason `inventory` imports `checkout`, so the runtime import cycle is kept alive by a function nobody calls.
@@ -366,7 +366,7 @@ Identical bodies (exact; whitespace, comments and docstrings aside) — 1 group(
 Left out: 209 below min score, 95 different kind, 49 different size, 6 test source. include_tests=True adds test ↔ source pairs. Pairs scoring under 0.5 are usually code with the same role, not copies; min_score=0 lists them.
 Search: built-in, BM25 only — no dense tier: the dense tier needs the optional [embed] extra (model2vec, numpy): pip install 'graphlore[embed]' (pair score: tf-idf cosine).
 
-Left out of scope: 24 external node(s) (scope="+external" or "all" to include).
+Left out of scope: 27 external node(s) (scope="+external" or "all" to include).
 ```
 
 Two Python `format_money` with the same body, and the TypeScript `formatMoney` that does the same in another language.
@@ -505,11 +505,11 @@ Tokens are the server's own estimate (characters / 3.5) on both sides. *By hand*
 |--:|---|--:|--:|--:|
 | 1 | Orientation | 192 | | |
 | 2 | Find code by what it does | 321 | 1,721 | 5.4× |
-| 3 | The blast radius of a change, across languages | 906 | 3,602 | 4.0× |
+| 3 | The blast radius of a change, across languages | 931 | 3,602 | 3.9× |
 | 4 | From a click to the database | 43 | 1,910 | 44× |
 | 5 | Every endpoint, its handler and who calls it | 308 | 1,338 | 4.3× |
 | 6 | Coupling no call graph shows | 668 | 7,131 | 11× |
-| 7 | Follow a change through shared state | 449 | 1,865 | 4.2× |
+| 7 | Follow a change through shared state | 451 | 1,865 | 4.1× |
 | 8 | One setting, two programs | 22 | | |
 | 9 | Import cycles, and when they bite | 221 | 7,131 | 32× |
 | 10 | Architecture rules, checked | 96 | 2,976 | 31× |
@@ -517,7 +517,7 @@ Tokens are the server's own estimate (characters / 3.5) on both sides. *By hand*
 | 12 | Copies | 461 | 7,131 | 15× |
 | 13 | Which tests to run | 88 | 715 | 8.1× |
 | 14 | Read only the code that matters | 134 | 437 | 3.3× |
-| | **The 12 compared** | **3,963** | **43,088** | **11×** |
+| | **The 12 compared** | **3,990** | **43,088** | **11×** |
 
 This application is 36 small files, so the ratios are small too: by hand grows with the repository, a reply stays under its budget. On httpx `graphlore_locate` averages 235 tokens against 61,836 for grep and read ([benchmark](../../docs/benchmark.md)), and agents were measured on 16 checked questions in [benchmark-agents](../../docs/benchmark-agents.md).
 

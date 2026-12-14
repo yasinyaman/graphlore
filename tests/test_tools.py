@@ -5749,6 +5749,36 @@ def test_impact_leaves_rationale_nodes_out(tmp_path, monkeypatch):
     assert named["rationale_nodes_skipped"] == 0
 
 
+
+def test_impact_does_not_walk_what_a_manifest_declares(tmp_path, monkeypatch):
+    """A package's `includes` of the files under it and its `depends_on` are
+    no dependency of the code (CHANGELOG: impact does not walk them): the
+    package is reached only when the relation is asked for by name."""
+    monkeypatch.setattr(server.config, "PROJECT_DIR", tmp_path)
+    server._GRAPH_CACHE.clear()
+    _write_graph(tmp_path, {
+        "nodes": [
+            {"id": "f", "label": "price()", "source_file": "app/p.py", "source_location": "L1"},
+            {"id": "g", "label": "quote()", "source_file": "app/q.py", "source_location": "L3"},
+            {"id": "pq", "label": "q.py", "source_file": "app/q.py", "source_location": "L1"},
+            {"id": "pkg", "label": "shop", "type": "package", "source_file": "pyproject.toml"},
+            {"id": "lib", "label": "requests", "type": "package"},
+        ],
+        "links": [
+            {"source": "g", "target": "f", "relation": "calls"},
+            {"source": "pq", "target": "g", "relation": "contains"},
+            {"source": "pkg", "target": "pq", "relation": "includes"},
+            {"source": "pkg", "target": "lib", "relation": "depends_on"},
+        ],
+    })
+    data = json.loads(server.graphlore_impact("price", hops=4, as_json=True))
+    assert "shop" not in {i["node"] for i in data["impacted"]}
+    assert "quote()" in {i["node"] for i in data["impacted"]}
+    named = json.loads(server.graphlore_impact(
+        "price", hops=4, relations="calls,contains,includes", as_json=True))
+    assert "shop" in {i["node"] for i in named["impacted"]}
+
+
 # --- active project + build result ------------------------------------------
 
 
@@ -5977,6 +6007,7 @@ def test_the_viewer_reads_a_raw_graph_as_python_does():
     # impactOf reads the structure and import groups by their place)
     assert server.viz.GROUPS[:2] == ("structure", "imports")
     assert set(got["never"]) == set(server._IMPACT_SKIPPED_RELATIONS)
+    assert server.viz._IMPACT_NEVER == server._IMPACT_SKIPPED_RELATIONS
     assert set(got["from_state"]) == set(server._STATE_RELATIONS | server._COUPLING_RELATIONS)
 
 

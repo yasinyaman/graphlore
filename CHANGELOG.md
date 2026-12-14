@@ -607,6 +607,12 @@ All notable changes to this project are documented here. The format is based on
   in six languages. Walked from such a field, the walk goes on as before.
 
 ### Fixed
+- **`graphlore_impact` and the viewer's impact view no longer walk a
+  manifest's package edges** (`depends_on`, `includes`) unless `relations`
+  names them: a package that declares a dependency or holds a file is not
+  its dependent, yet the walk went from a changed function up to its file's
+  package and out to everything else that package holds. `graphlore review`
+  and `graphlore_prs` skip them for the same reason.
 - **`graphlore_package_apis` and `graphlore_routes` count a file the native
   engine reads as read**, with or without the `[treesitter]` extra: their
   `not_read` asked only whether a tree-sitter grammar parses it, so without
