@@ -85,8 +85,17 @@ def check(lang: str, root: Path, version: str | None = None) -> tuple[int, str]:
         if code:
             return code, out
         # the names a module binds at import: a wrong import is a runtime error
+        # A file under a directory with no __init__.py that a module of the
+        # directory's name shadows (FileFinder: a module beats a namespace
+        # package) has no import name: importing it is the case's own rule.
+        def shadowed(f: str) -> bool:
+            parts = Path(f).parts[:-1]
+            return any((root / Path(*parts[:i + 1])).with_suffix(".py").is_file()
+                       and not (root / Path(*parts[:i + 1]) / "__init__.py").is_file()
+                       for i in range(len(parts)))
         mods = [f[:-3].replace("/", ".") for f in files(root, ".py")
-                if not f.endswith("__init__.py") and "conftest" not in f and "test_" not in f]
+                if not f.endswith("__init__.py") and "conftest" not in f and "test_" not in f
+                and not shadowed(f)]
         return sh(["python3", "-c", "import importlib,sys\nsys.path.insert(0,'.')\n"
                    + "\n".join(f"importlib.import_module({m!r})" for m in mods)], root)
     if lang == "javascript":
